@@ -1,5 +1,6 @@
 import type { activityLog } from "@workspace/core/activity-log";
 import {
+  generatePullTitle,
   getBranchHead,
   getBranchTarget,
   listBranches,
@@ -36,7 +37,14 @@ export function registerBranchHandlers(
   activity?: ReturnType<typeof activityLog>,
 ) {
   function run(
-    action: "list" | "head" | "target" | "compare" | "review" | "file",
+    action:
+      | "list"
+      | "head"
+      | "target"
+      | "compare"
+      | "review"
+      | "file"
+      | "title",
   ): Parameters<RegisterRepositoryHandler>[2] {
     return async (input, sendProgress) => {
       if (
@@ -48,7 +56,7 @@ export function registerBranchHandlers(
         throw new RepositoryError("Invalid branch request.");
       const id = input.id;
       const request =
-        action === "review" || action === "file"
+        action === "review" || action === "file" || action === "title"
           ? withActiveReview
           : withDisplayRead;
       return request(requests, id, async (cancel) => {
@@ -70,6 +78,7 @@ export function registerBranchHandlers(
           guidance: session.reviewGuidance(grant.url),
         });
         let result:
+          | string
           | BranchHead
           | BranchTargetTip
           | BranchPage
@@ -127,7 +136,9 @@ export function registerBranchHandlers(
                 }
               : undefined,
           };
-          if (action === "file") {
+          if (action === "title") {
+            result = await generatePullTitle(engine, common);
+          } else if (action === "file") {
             result = await reviewBranchFile(engine, {
               ...common,
               path: "path" in input ? input.path : undefined,
@@ -166,6 +177,11 @@ export function registerBranchHandlers(
     channels.getBranchComparison,
     "Could not load the branch comparison.",
     run("compare"),
+  );
+  handle(
+    channels.generatePullTitle,
+    "Could not generate the request title.",
+    run("title"),
   );
   handle(
     channels.reviewBranch,

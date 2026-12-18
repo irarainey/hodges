@@ -12,6 +12,7 @@ import {
   checkBranchProgress,
   checkBranchReview,
   checkBranchTarget,
+  checkPullTitle,
 } from "./branch-payload";
 import { readRepositoryStream } from "./repository-stream";
 
@@ -21,6 +22,7 @@ type BranchApi = Pick<
   | "getBranchHead"
   | "getBranchTarget"
   | "getBranchComparison"
+  | "generatePullTitle"
   | "reviewBranch"
   | "reviewBranchFile"
 >;
@@ -94,6 +96,14 @@ export function httpBranches(
         signal,
         "GET",
         (value) => checkBranchComparison(value, branch, url),
+      ),
+    generatePullTitle: (url, branch, revision, signal, model, length) =>
+      response<string>(
+        "/title",
+        { url, branch, revision, ...profile(model, length) },
+        signal,
+        "POST",
+        checkPullTitle,
       ),
     reviewBranch: (
       url,

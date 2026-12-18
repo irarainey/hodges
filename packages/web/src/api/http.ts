@@ -84,6 +84,7 @@ export class HttpApiClient extends HttpAccountClient implements ApiClient {
   readonly getBranchHead = this.branches.getBranchHead;
   readonly getBranchTarget = this.branches.getBranchTarget;
   readonly getBranchComparison = this.branches.getBranchComparison;
+  readonly generatePullTitle = this.branches.generatePullTitle;
   readonly reviewBranch = this.branches.reviewBranch;
   readonly reviewBranchFile = this.branches.reviewBranchFile;
   private async previewRead<T, P>(

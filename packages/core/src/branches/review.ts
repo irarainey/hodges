@@ -28,6 +28,7 @@ export {
   checkRepositoryConnection,
   repositoryBranchTarget,
 } from "./connection";
+export { generatePullTitle } from "./pull-title";
 export { getBranchHead, getBranchTarget } from "./refs";
 export { openBranchComparison } from "./saved-review";
 

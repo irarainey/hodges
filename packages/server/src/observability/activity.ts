@@ -89,6 +89,8 @@ function requestAction({ req }: Context): Activity {
       return "getBranchTarget";
     case "GET /api/repositories/branches/comparison":
       return "getBranchComparison";
+    case "POST /api/repositories/branches/title":
+      return "generatePullTitle";
     case "POST /api/repositories/branches/review":
       return req.query("overviewOnly") === "true"
         ? "reviewBranchOverview"

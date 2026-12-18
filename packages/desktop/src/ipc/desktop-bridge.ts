@@ -148,6 +148,17 @@ export function createDesktopBridge(port: DesktopPort): DesktopBridge {
           length,
         }),
       ),
+    generatePullTitle: (url, branch, revision, register, model, length) =>
+      cancellable(register, (id) =>
+        invoke(channels.generatePullTitle, {
+          url,
+          branch,
+          revision,
+          id,
+          model,
+          length,
+        }),
+      ),
     reviewBranch: (
       url,
       branch,

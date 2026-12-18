@@ -1,3 +1,4 @@
+import type { PullTitleEvidence } from "../branches/pull-title";
 import type {
   CommentDraft,
   CommentTarget,
@@ -64,6 +65,12 @@ export interface AnalysisEngine {
   titleConversation(
     credentials: Credentials,
     opening: ReviewChatTurn,
+    signal: AbortSignal,
+    model?: string,
+  ): Promise<string>;
+  titlePull(
+    credentials: Credentials,
+    evidence: PullTitleEvidence,
     signal: AbortSignal,
     model?: string,
   ): Promise<string>;

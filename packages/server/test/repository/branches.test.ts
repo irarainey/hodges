@@ -32,11 +32,13 @@ function fixture(includeRelease = false) {
   // Give this signed-in session the SQLite scope supplied by a persisted host.
   Object.assign(session, { reviews: new ReviewCache(db.scope(cookie)) });
   const summariseFile = vi.fn(async () => fileReport);
+  const titlePull = vi.fn(async () => "Update private-title");
   const api = createApp(
     {
       listReviewModels: vi.fn(),
       testConnection: vi.fn(),
       summariseFile,
+      titlePull,
       summarisePull: async () => report,
       answerReview: async (_credentials, _input, _signal, _model, onText) => {
         onText?.("Private answer.");
@@ -109,9 +111,48 @@ function fixture(includeRelease = false) {
     cookie,
     credentials,
     summariseFile,
+    titlePull,
     provider,
   };
 }
+
+it("generates a title from the authorised comparison without starting a review or logging the title", async () => {
+  const host = fixture();
+  const api = host.client();
+  const web = captureActivity(webActivity);
+  const logs = captureActivity(serverActivity);
+  const signal = new AbortController().signal;
+  const { revision } = await api.getBranchComparison(url, branch, signal);
+  await expect(
+    api.generatePullTitle(
+      url,
+      branch,
+      revision,
+      signal,
+      "private-model,second",
+    ),
+  ).resolves.toBe("Update private-title");
+  expect(host.titlePull).toHaveBeenCalledWith(
+    host.credentials,
+    expect.objectContaining({
+      subjects: ["private-message"],
+      changes: [expect.objectContaining({ path: "private-file.ts" })],
+    }),
+    expect.any(AbortSignal),
+    "private-model",
+  );
+  expect(host.summariseFile).not.toHaveBeenCalled();
+  expect(host.session.activeReviews).toBe(0);
+  for (const records of [logs, web]) {
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        action: "generatePullTitle",
+        outcome: "completed",
+      }),
+    );
+    expect(JSON.stringify(records)).not.toMatch(/private-|a{40}|b{40}/);
+  }
+});
 
 it("streams only this file's model calls as they wait, run and finish", async () => {
   const { client, session, summariseFile } = fixture();
@@ -394,7 +435,11 @@ it("uses the session grant for all branch operations, preserves stale errors and
   ).rejects.toBeInstanceOf(StaleFileDiffError);
   expect(progress).not.toHaveBeenCalled();
   const review = `/api/repositories/branches/review?${new URLSearchParams({ url, branch, revision })}`;
-  for (const endpoint of [review, review.replace("/review?", "/review-file?")])
+  for (const endpoint of [
+    review,
+    review.replace("/review?", "/review-file?"),
+    review.replace("/review?", "/title?"),
+  ])
     expect(
       (
         await host.api.request(endpoint, {

@@ -5,7 +5,11 @@ import type {
   BranchReview,
   BranchTargetTip,
 } from "@workspace/core/contracts";
-import { gitObjectIdFor, parseRepository } from "@workspace/core/repositories";
+import {
+  gitObjectIdFor,
+  isSuggestedPullTitle,
+  parseRepository,
+} from "@workspace/core/repositories";
 import {
   count,
   isCachedFileReport,
@@ -21,6 +25,11 @@ function text(value: unknown): value is string {
 
 function revision(value: unknown) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+export function checkPullTitle(value: unknown) {
+  if (!isSuggestedPullTitle(value)) throw new Error("Invalid request title.");
+  return value;
 }
 
 export function checkBranchPage(page: BranchPage) {

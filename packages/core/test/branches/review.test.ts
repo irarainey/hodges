@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
+  generatePullTitle,
   getBranchComparison,
   reviewBranch,
   reviewBranchFile,
@@ -107,7 +108,6 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
     parsePullReport(
       JSON.stringify({
         changeCount: 1,
-        suggestedTitle: "Keep drafts when a save fails",
         summary: "The editor keeps drafts when a save fails.",
         scores: fixtureScores(0),
         outcomeRefs: [[0]],
@@ -122,7 +122,6 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
     revision,
     files: [{ path: "draft.ts", report: { reviewedHead: head } }],
     overview: {
-      suggestedTitle: "Keep drafts when a save fails",
       coverage: { reviewed: 1, listed: 2, excludedFiles: 1 },
       sources: { revision, sections: [{ paths: ["draft.ts"] }] },
     },
@@ -134,7 +133,7 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
       model.summarisePull.mock.calls[0][1],
       reviewBudget("whole PR"),
     ).instruction,
-  ).toContain("suggestedTitle");
+  ).not.toContain("suggestedTitle");
   expect(model.summariseFile).toHaveBeenCalledTimes(1);
   expect(model.summarisePull.mock.calls[0][1]).toMatchObject({
     branchComparison: true,
@@ -143,6 +142,23 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
   expect(model.summarisePull.mock.calls[0][1]).not.toHaveProperty(
     "description",
   );
+});
+
+it("only returns a title for the comparison the user selected, including after inference", async () => {
+  const { refs } = provider();
+  const { revision } = await compare();
+  const titlePull = vi.fn(async () => {
+    refs.head = ancestor;
+    return "Keep drafts";
+  });
+  await expect(
+    generatePullTitle({ titlePull }, request("0".repeat(64))),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
+  expect(titlePull).not.toHaveBeenCalled();
+  await expect(
+    generatePullTitle({ titlePull }, request(revision)),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
+  expect(titlePull).toHaveBeenCalledOnce();
 });
 
 it("rejects an old comparison before inference, and discards results if the default tip moved during inference", async () => {

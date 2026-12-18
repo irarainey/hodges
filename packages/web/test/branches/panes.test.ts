@@ -4,8 +4,8 @@ import type {
   CachedFileReport,
   FileReport,
 } from "@workspace/core/contracts";
-import { expect, it, vi } from "vitest";
-import { createSSRApp, h, type VNode } from "vue";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { createSSRApp, effectScope, h, ref, type VNode } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { apiKey } from "../../src/api/injection";
@@ -14,6 +14,7 @@ import BranchDetails from "../../src/branches/BranchDetails.vue";
 import BranchFiles from "../../src/branches/BranchFiles.vue";
 import BranchSection from "../../src/branches/BranchSection.vue";
 import { branchFileReviews } from "../../src/branches/branch-file-list";
+import { useCreatePull } from "../../src/branches/create-pull";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import ChangedFiles from "../../src/review/files/ChangedFiles.vue";
 import { groupChangedFiles } from "../../src/review/files/file-list";
@@ -115,8 +116,9 @@ async function open() {
   return { branches, api, comments, reviews, renderFiles, render };
 }
 
-it("opens the provider form from the branch toolbar with only the current title and comparison", async () => {
+it("offers a single create action only for eligible branches and waits for a click", async () => {
   const { branches, api, reviews, render } = await open();
+  const generate = vi.spyOn(api, "generatePullTitle");
   const show = (canCreatePull: boolean) =>
     render(
       h(BranchDetails, {
@@ -128,27 +130,76 @@ it("opens the provider form from the branch toolbar with only the current title 
       }),
     );
   expect(await show(false)).not.toContain("Create PR");
-  expect(await show(true)).toContain('quick_pull=1"');
-  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
-    ...comparison,
-    commits: { ...comparison.commits, truncated: false },
-  });
-  await branches.refresh();
-  expect(await show(true)).toContain("quick_pull=1&amp;title=Guard+a+value");
-  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
-    ...comparison,
-    cached: {
-      files: [],
-      overview: { ...report, suggestedTitle: "Keep drafts" },
-    },
-  });
-  await branches.refresh();
   const html = await show(true);
   expect(html).toContain("Create PR…");
-  expect(html).toContain(
-    `href="${repo}/compare/trunk...topic?quick_pull=1&amp;title=Keep+drafts"`,
+  expect(html).toMatch(/<button[^>]*data-variant="quiet"[^>]*Generate a title/);
+  expect(html).not.toContain("quick_pull");
+  expect(generate).not.toHaveBeenCalled();
+});
+
+async function createAction() {
+  const { branches, api } = await open();
+  const scope = effectScope();
+  onTestFinished(() => scope.stop());
+  const allowed = ref(true);
+  const action = scope.run(() => useCreatePull(branches, () => allowed.value));
+  expect.assert(action);
+  const generate = vi.spyOn(api, "generatePullTitle");
+  return { action, generate, allowed, branches };
+}
+
+it("generates once, shows busy state, then opens the titled form on desktop", async () => {
+  const { action, generate } = await createAction();
+  const open = vi.fn();
+  vi.stubGlobal("window", { desktopApi: {}, open });
+  const title = deferred<string>();
+  generate.mockReturnValueOnce(title.promise);
+  const pending = action.create();
+  expect(action.busy.value).toBe(true);
+  await action.create();
+  expect(generate).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  title.resolve("Keep A & B");
+  await pending;
+  expect(open).toHaveBeenCalledWith(
+    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+A+%26+B`,
+    "_blank",
+    "noopener,noreferrer",
   );
-  expect(await show(false)).not.toContain("quick_pull");
+  expect(action.busy.value).toBe(false);
+});
+
+it("reserves a browser tab during the click and closes it on failure or lost eligibility", async () => {
+  const { action, generate, allowed } = await createAction();
+  const link = { href: "", click: vi.fn() };
+  const tab = {
+    document: { body: {}, createElement: () => link },
+    close: vi.fn(),
+  };
+  const open = vi.fn(() => tab);
+  vi.stubGlobal("window", { open });
+  generate.mockRejectedValueOnce(new Error("private-failure"));
+  await action.create();
+  expect(action.error.value).toContain("Try again");
+  expect(action.busy.value).toBe(false);
+  expect(tab.close).toHaveBeenCalledOnce();
+  const title = deferred<string>();
+  generate.mockReturnValueOnce(title.promise);
+  const pending = action.create();
+  expect(open).toHaveBeenCalledTimes(2);
+  allowed.value = false;
+  expect(generate.mock.lastCall?.[3].aborted).toBe(true);
+  expect(tab.close).toHaveBeenCalledTimes(2);
+  title.resolve("Stale title");
+  await pending;
+  expect(link.click).not.toHaveBeenCalled();
+  allowed.value = true;
+  generate.mockResolvedValueOnce("Keep drafts");
+  await action.create();
+  expect(link.href).toBe(
+    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+drafts`,
+  );
+  expect(link.click).toHaveBeenCalledOnce();
 });
 
 it("adds collapsed sources to the branch overview while leaving older saved explanations unchanged", async () => {

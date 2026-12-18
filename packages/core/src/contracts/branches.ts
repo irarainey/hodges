@@ -78,6 +78,14 @@ export interface BranchApi {
     model?: string,
     length?: ReviewLength,
   ): Promise<BranchComparison>;
+  generatePullTitle(
+    url: string,
+    branch: string,
+    revision: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<string>;
   reviewBranch(
     url: string,
     branch: string,
@@ -124,6 +132,14 @@ export interface DesktopBranchApi {
     model?: string,
     length?: ReviewLength,
   ): Promise<RepositoryReply<BranchComparison>>;
+  generatePullTitle(
+    url: string,
+    branch: string,
+    revision: string,
+    registerCancel: RegisterCancel,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<RepositoryReply<string>>;
   reviewBranch(
     url: string,
     branch: string,

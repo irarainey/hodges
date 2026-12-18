@@ -17,6 +17,7 @@ export const operations = [
   channels.getBranchHead,
   channels.getBranchTarget,
   channels.getBranchComparison,
+  channels.generatePullTitle,
   channels.reviewBranch,
   channels.reviewBranchFile,
   channels.listPullRequests,

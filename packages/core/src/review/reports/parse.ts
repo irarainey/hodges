@@ -6,7 +6,6 @@ import {
   readChangedRange,
 } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
-import { isSuggestedPullTitle } from "../../repository/create-pull";
 import type { PullEvidence } from "../overview/evidence";
 import { overviewReportSources } from "../overview/report-sources";
 import {
@@ -185,15 +184,7 @@ export function parsePullReport(
   profile: ReviewProfile = "code",
   evidence?: PullEvidence,
 ): PullReport {
-  const { suggestedTitle, ...data } = parseData(content);
-  if (
-    suggestedTitle !== undefined &&
-    (!evidence?.branchComparison || !isSuggestedPullTitle(suggestedTitle))
-  )
-    throw new ReviewFormatError(
-      "Only branch overviews may include suggestedTitle: one plain-text line of at most 100 characters.",
-      "invalid-fields",
-    );
+  const data = parseData(content);
   const opening =
     budget.scope === "whole PR"
       ? overviewOpening(
@@ -205,10 +196,7 @@ export function parsePullReport(
   if (opening) data.summary = opening.summary;
   const metadata =
     budget.scope === "whole PR" && typeof data.changeCount === "number"
-      ? {
-          changeCount: data.changeCount,
-          ...(suggestedTitle && { suggestedTitle }),
-        }
+      ? { changeCount: data.changeCount }
       : {};
   const source = overviewReceiptSource(evidence);
   if (source) {

@@ -21,7 +21,7 @@ it.each([
   ],
   [
     "https://dev.azure.com/example/project/_git/repo",
-    "pullrequestcreate?sourceRef=fix%2Fa%23b&targetRef=release%2F1",
+    "pullrequestcreate?sourceRef=fix%2Fa%23b&targetRef=release%2F1&title=Keep+A+%26+B",
   ],
 ])("opens only the canonical new request form on %s", (repo, path) => {
   const url = createPullUrl(repo, "fix/a#b", "release/1", "Keep A & B");

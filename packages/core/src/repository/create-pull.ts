@@ -25,6 +25,7 @@ export function createPullUrl(
   if (provider === "azure") {
     params.set("sourceRef", source);
     params.set("targetRef", target);
+    if (isSuggestedPullTitle(title)) params.set("title", title);
     return `${url}/pullrequestcreate?${params}`;
   }
   if (provider === "gitlab") {

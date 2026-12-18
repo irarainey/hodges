@@ -691,6 +691,26 @@ it.each([false, true])(
   },
 );
 
+it("requests one plain branch title and rejects extra model commentary", async () => {
+  const sink = vi.fn();
+  const model = new CopilotService({
+    stateDirectory,
+    activity: activityLog("server", sink),
+  });
+  const generate = () =>
+    model.titlePull(
+      credentials,
+      { overview: "Keep private-drafts", subjects: [], changes: [] },
+      new AbortController().signal,
+    );
+  send.mockResolvedValueOnce({ data: { content: "Restore private-drafts" } });
+  await expect(generate()).resolves.toBe("Restore private-drafts");
+  expect(send.mock.lastCall?.[1]).toContain("Keep private-drafts");
+  send.mockResolvedValueOnce({ data: { content: "Title\nMore details" } });
+  await expect(generate()).rejects.toThrow("invalid request title");
+  expect(JSON.stringify(sink.mock.calls)).not.toContain("private-drafts");
+});
+
 it("names an archive from only its opening question and a brief reply excerpt, without logging either", async () => {
   const sink = vi.fn();
   const model = new CopilotService({

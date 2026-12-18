@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ArrowLeft, GitPullRequestCreate } from "@lucide/vue";
+import { ArrowLeft, GitPullRequestCreate, LoaderCircle } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
-import { createPullUrl, isSuggestedPullTitle, parseRepository } from "@workspace/core/repositories";
+import { parseRepository } from "@workspace/core/repositories";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import CopyButton from "../content/CopyButton.vue";
 import { repositoryProviders, requestTerms } from "../repository/provider-presentation";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import { summariseFileReviews } from "../review/files/file-list";
@@ -23,23 +22,14 @@ import BranchFiles from "./BranchFiles.vue";
 import type { BranchFileReviews } from "./branch-file-list";
 import { canWriteBranchOverview } from "./branch-review-evidence";
 import type { BranchWorkspace } from "./branch-workspace";
+import { useCreatePull } from "./create-pull";
 
 const props = defineProps<{ controller: BranchWorkspace; fileReviews: BranchFileReviews; narrow: boolean; chatOpen: boolean; canCreatePull?: boolean }>();
 const emit = defineEmits<{ back: []; toggleChat: []; chat: [id?: string, lines?: LineChatSelection] }>();
 const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, restoring, error, notice, runReview, writeOverview, cancel } = props.controller;
 const { provider } = parseRepository(repository);
 const terms = requestTerms(repository);
-const createRequest = computed(() => {
-  const data = comparison.value;
-  if (!props.canCreatePull || !data || data.branch !== selected.value || data.head === data.mergeBase) return;
-  const overview = review.value?.revision === data.revision ? review.value.overview : undefined;
-  const commits = data.commits;
-  const subject = !commits.truncated && commits.items.length === 1
-    ? commits.items[0].message.split("\n", 1)[0].trim() : undefined;
-  const title = overview?.suggestedTitle ?? (isSuggestedPullTitle(subject) ? subject : undefined);
-  const href = createPullUrl(repository, data.branch, data.defaultBranch, title);
-  return href && { href, title };
-});
+const { eligible, busy: generatingTitle, error: titleError, create } = useCreatePull(props.controller, () => props.canCreatePull);
 const tab = defineModel<string>("tab", { default: "overview" });
 const selectedFile = defineModel<string>("selectedFile");
 const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
@@ -79,6 +69,7 @@ useOverviewSourceNavigation({
   </ReviewHeading>
   <p v-if="error && !comparison" class="notice" role="alert">{{ error }}</p>
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+  <p v-if="titleError" class="notice" role="alert">{{ titleError }}</p>
   <Tabs v-model="tab" class="review-tabs">
     <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount"
       :chat-open="chatOpen" :chat-available="!!comparison" :review-busy="!!activity" @toggle-chat="emit('toggleChat')">
@@ -89,13 +80,11 @@ useOverviewSourceNavigation({
         <ReviewProgress compact :preparing="filePhase" :count="progress?.fileCount" />
       </template>
       <template #actions>
-        <template v-if="createRequest">
-          <CopyButton v-if="provider === 'azure' && createRequest.title" :text="createRequest.title" label="Copy suggested PR title" />
-          <Button as="a" size="xs" variant="outline" :href="createRequest.href" target="_blank" rel="noopener noreferrer"
-            :title="`Open the new ${terms.noun} form on ${repositoryProviders[provider].name}`">
-            <GitPullRequestCreate aria-hidden="true" />Create {{ terms.short }}…
-          </Button>
-        </template>
+        <Button v-if="eligible" type="button" size="xs" variant="quiet" :disabled="generatingTitle" :aria-busy="generatingTitle"
+          :title="`Generate a title and open the new ${terms.noun} form on ${repositoryProviders[provider].name}`" @click="create">
+          <LoaderCircle v-if="generatingTitle" class="motion-safe:animate-spin" aria-hidden="true" />
+          <GitPullRequestCreate v-else aria-hidden="true" />{{ generatingTitle ? "Generating title…" : `Create ${terms.short}…` }}
+        </Button>
         <ReviewActionButton v-if="comparison?.files.items.length" subject="whole branch" :idle-label="review ? 'Review all files again' : 'Review all files'"
           :disabled="restoring || !!fileActivity?.phase || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
       </template>

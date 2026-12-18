@@ -1,3 +1,4 @@
+import type { PullTitleEvidence } from "../branches/pull-title";
 import type {
   CommentDraft,
   CommentTarget,
@@ -8,11 +9,7 @@ import type {
   AnalysisEngine,
   PullAssessments,
 } from "../contracts/analysis-engine";
-import {
-  conversationTitleLimit,
-  type ReviewChatInput,
-  type ReviewChatTurn,
-} from "../contracts/chat";
+import type { ReviewChatInput, ReviewChatTurn } from "../contracts/chat";
 import type {
   DescriptionAssessment,
   FileReport,
@@ -50,7 +47,6 @@ import { chatAnswer } from "./chat-answer";
 import { fileAssessment } from "./file-assessment";
 import {
   chatPrompt,
-  conversationTitlePrompt,
   descriptionPrompt,
   evidenceMessage,
   fileSummaryPrompt,
@@ -65,6 +61,7 @@ import {
 } from "./runtime";
 import { type AgentTask, sessionTask } from "./session";
 import { discoverModels, enabledModels, probeConnection } from "./setup";
+import { conversationTitle, pullTitle } from "./title-assessment";
 
 export class CopilotService implements AnalysisEngine {
   private job?:
@@ -251,30 +248,18 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
   ) {
-    return this.assessEvidence(
-      credentials,
-      signal,
-      {
-        ...conversationTitlePrompt,
-        action: "titleConversation",
-        model,
-        maxOutputTokens: 48,
-        evidence: {
-          question: opening.question,
-          answerExcerpt: opening.answer.slice(0, 320),
-        },
-      },
-      (content) => {
-        const title = content.trim();
-        if (
-          !title ||
-          title.length > conversationTitleLimit ||
-          /[\p{Cc}\p{Zl}\p{Zp}]/u.test(title)
-        )
-          throw new Error("The model returned an invalid conversation title.");
-        return title;
-      },
-    );
+    const { task, parse } = conversationTitle(opening);
+    return this.assessEvidence(credentials, signal, { ...task, model }, parse);
+  }
+
+  async titlePull(
+    credentials: Credentials,
+    evidence: PullTitleEvidence,
+    signal: AbortSignal,
+    model?: string,
+  ) {
+    const { task, parse } = pullTitle(evidence);
+    return this.assessEvidence(credentials, signal, { ...task, model }, parse);
   }
 
   async combineFileSummaries(

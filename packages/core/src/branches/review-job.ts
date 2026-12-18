@@ -41,6 +41,7 @@ import type { SessionReviewSlots } from "../review/scheduler";
 import { branchChatContexts } from "./chat-contexts";
 import {
   getBranchComparison,
+  validateBranchRevision,
   verifyBranchComparison,
   verifyDeferredBranchFiles,
 } from "./comparison";
@@ -103,8 +104,7 @@ export async function withBranchJob<T>(
   ) => Promise<BranchFileBatch & { result: T; overview?: PullReport }>,
 ): Promise<T> {
   const { grant, credentials, revision, branch, slots, guidance } = request;
-  if (typeof revision !== "string" || !/^[0-9a-f]{64}$/u.test(revision))
-    throw new RepositoryError("Invalid branch comparison revision.");
+  validateBranchRevision(revision);
   if (
     request.overviewOnly !== undefined &&
     (request.overviewOnly !== true || path !== undefined)
