@@ -13,7 +13,7 @@ import ReviewProgress from "./ReviewProgress.vue";
 import RiskBreakdown from "./RiskBreakdown.vue";
 import RiskPill from "./RiskPill.vue";
 
-const props = defineProps<{ filePath?: string; commit?: boolean; branch?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
+const props = defineProps<{ filePath?: string; commit?: boolean; branch?: boolean; historical?: boolean; report?: ReviewReport; outdatedHead?: string; readOnly?: boolean; loadingOverview?: boolean; wholeReviewBusy?: boolean; cancelled?: boolean; canReview?: boolean; actionInRow?: boolean; busy?: boolean; waiting?: boolean; error?: string; reviewSubject?: string; progressLabel?: string }>();
 defineEmits<{ summarise: []; cancel: []; chat: [id: string] }>();
 const terms = useRequestTerms();
 const summary = computed(() => {
@@ -24,6 +24,7 @@ const sources = computed(() => !props.filePath && !props.commit && props.report 
 const modelNames = usePreferences().useModelNames(() => props.report?.usedModels ?? (props.report?.model ? [props.report.model] : []));
 const savedFileChat = computed(() => !!props.filePath && props.historical);
 const chatHint = computed(() => {
+  if (props.loadingOverview) return "You can ask a question when the review finishes loading.";
   if (props.busy && !props.report) return "You can ask a question when the review finishes.";
   if (!props.report) return "A review is needed before you can ask a question.";
   if (!props.report.chatId) return "No conversation is available for this review.";
@@ -90,32 +91,33 @@ function panelNote(panel: PanelCoverage, subject: string) {
   <section class="hodges-report" :class="{ 'file-report': filePath }" :aria-label="filePath ? 'Hodges file review' : commit ? 'Hodges commit review' : branch ? 'Hodges branch review' : `Hodges ${terms.short} review`">
     <fieldset class="report-bar min-w-0" aria-label="Review actions">
       <strong class="warden-label"><img src="/favicon-32x32.png" width="22" height="22" alt=""> Hodges says…</strong>
-      <CopyButton v-if="report" :text="filePath ? `${filePath}\n\n${summary}` : summary" label="Copy review summary" />
-      <span class="inline-flex" :title="chatHint">
+      <CopyButton v-if="report && !cancelled" :text="filePath ? `${filePath}\n\n${summary}` : summary" label="Copy review summary" />
+      <span v-if="!cancelled && !wholeReviewBusy && !(busy && !filePath && !commit)" class="inline-flex" :title="chatHint">
         <Button type="button" size="xs" variant="quiet" aria-controls="review-chat-panel"
-          :disabled="!report?.chatId" :aria-description="chatHint" @click="report?.chatId && $emit('chat', report.chatId)">
+          :disabled="loadingOverview || !report?.chatId" :aria-description="chatHint" @click="report?.chatId && $emit('chat', report.chatId)">
           <MessageCircle aria-hidden="true" /> {{ savedFileChat ? "View saved chat" : "Ask Hodges" }}
         </Button>
       </span>
       <div class="ml-auto flex min-w-0 items-center justify-end gap-1">
         <slot name="navigation" />
-        <template v-if="!actionInRow">
+        <template v-if="!actionInRow && !cancelled">
           <ReviewProgress v-if="report && progressLabel" class="min-w-0 shrink! [&>span]:truncate [&>svg]:shrink-0"
             :label="progressLabel" :title="progressLabel" :queued="waiting" />
           <ReviewProgress v-else-if="busy && (filePath || commit) && !progressLabel" compact :queued="waiting" />
-          <ReviewActionButton v-if="busy || (!readOnly && (!filePath || canReview))" :busy="busy"
-            :idle-label="!commit && !filePath ? (report ? 'Rewrite overview' : 'Write overview') : undefined"
+          <ReviewActionButton v-if="busy || loadingOverview || (!readOnly && (!filePath || canReview))" :busy="busy" :disabled="loadingOverview"
+            :idle-label="!commit && !filePath ? (report || loadingOverview ? 'Rewrite overview' : 'Write overview') : undefined"
             :subject="reviewSubject ?? (commit ? 'latest commit' : `whole ${terms.noun}`)"
             @click="busy ? $emit('cancel') : $emit('summarise')" />
-          <RiskPill v-if="report && !filePath" class="shrink-0" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
+          <RiskPill v-if="report && commit" class="shrink-0" :level="report.level" :qualifier="outdatedHead ? 'Previous review' : undefined" />
         </template>
       </div>
     </fieldset>
-    <p v-if="progressLabel && !report" class="report-progress flex flex-wrap items-center justify-center gap-2 py-4">
+    <p v-if="cancelled" class="py-4 text-center text-xs text-muted-foreground" role="status">Review cancelled. Choose <strong>Review all files again</strong> to restart.</p>
+    <p v-else-if="progressLabel && !report" class="report-progress flex flex-wrap items-center justify-center gap-2 py-4">
       <ReviewProgress class="max-w-full" :label="progressLabel" :queued="waiting" />
       <slot name="progress-detail" />
     </p>
-    <div v-if="report || $slots.default" class="report-body">
+    <div v-if="!cancelled && (report || $slots.default)" class="report-body">
       <template v-if="report">
         <small v-if="report.previous && !outdatedHead">Saved review; the changes or review settings may differ now.</small>
         <OverviewText v-if="sources" :text="summary" :sources="sources" />
@@ -135,7 +137,7 @@ function panelNote(panel: PanelCoverage, subject: string) {
       <small v-if="report?.panelCoverage" class="muted">{{ panelNote(report.panelCoverage, report.findings && report.reviewedChunks ? "At least one block" : "This review") }}</small>
       <small v-if="report && !report.findings && report.descriptionCheck?.panelCoverage" class="muted">{{ panelNote(report.descriptionCheck.panelCoverage, "The description check") }}</small>
     </div>
-    <p v-if="report?.coverage?.failedReviews" class="muted text-xs" role="status">
+    <p v-if="!cancelled && report?.coverage?.failedReviews" class="muted text-xs" role="status">
       {{ report.coverage.failedReviews }} file {{ report.coverage.failedReviews === 1 ? "review" : "reviews" }} failed.
     </p>
     <p v-if="error" role="alert" class="notice">{{ error }}</p>

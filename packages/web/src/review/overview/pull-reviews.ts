@@ -34,6 +34,7 @@ export interface PullReviewState {
   outdatedHead?: string;
   phase?: "files" | "queued" | "running" | "description";
   overviewOnly?: boolean;
+  cancelled?: boolean;
   overviewGroups?: BatchProgress;
   writingSince?: number;
   overviewError?: string;
@@ -167,9 +168,11 @@ export function createPullReviews(
   function cancel(number: number) {
     const job = jobs.get(number);
     if (!job) return;
+    const state = states.get(number);
     job.request.abort();
     jobs.delete(number);
     update(number, {
+      cancelled: state?.files || state?.overviewOnly ? true : state?.cancelled,
       phase: undefined,
       overviewGroups: undefined,
       writingSince: undefined,
@@ -213,6 +216,7 @@ export function createPullReviews(
     update(number, {
       phase: resumeDescription ? "description" : "queued",
       overviewOnly,
+      cancelled: resumeDescription ? previous?.cancelled : undefined,
       checkingDescriptionKey: resumeDescription,
       files: scope === "whole" ? files : undefined,
       ...(!overviewOnly && { error: undefined, descriptionError: undefined }),

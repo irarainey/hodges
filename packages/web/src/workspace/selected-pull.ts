@@ -27,6 +27,7 @@ import type { createPullQueue } from "../review/queue/pull-queue";
 import { rememberTabBadges } from "./tab-badges";
 import {
   invalidatedReview,
+  restoredReview,
   useOpeningPreview,
   useVisibleDetailRead,
 } from "./visible-detail-read";
@@ -261,16 +262,7 @@ export function useSelectedPull(
       preview.receive({ title: data.title, description: data.description });
       if (listed) pullQueue.value?.applyFeedback(listed, data);
       if (restoreCurrent) {
-        const report = data.cached?.pull;
-        reviews.update(number, {
-          report,
-          revision: data.revision,
-          outdatedHead: data.cached?.outdatedHead,
-          level: report?.level,
-          partial: !!data.cached?.files.length,
-          descriptionError: undefined,
-          overviewError: undefined,
-        });
+        reviews.update(number, restoredReview(data));
       } else {
         const live = reviews.states.get(number);
         if (live?.report && live.revision !== data.revision)

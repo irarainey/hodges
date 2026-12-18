@@ -42,6 +42,7 @@ export interface BranchReviewState {
   file?: FileActivity;
   error?: string;
   notice?: string;
+  cancelled?: boolean;
 }
 
 function countLabel(
@@ -71,6 +72,7 @@ export function createBranchReviews(
   function cancel(state: BranchReviewState, notify = true) {
     if (!state.job) return;
     const { request, reconcile } = state.job;
+    if (notify && state.progress) state.cancelled = true;
     request.abort();
     end(state, request);
     state.file = undefined;
@@ -205,6 +207,7 @@ export function createBranchReviews(
     )
       return;
     const job = begin(state, automatic);
+    state.cancelled = false;
     const { request } = job;
     const committed = state.completed;
     const model = preferences.reviewModel,

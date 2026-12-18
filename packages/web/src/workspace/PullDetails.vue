@@ -58,6 +58,7 @@ const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDe
 const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
 const savedOverview = computed(() => !details.value && !detailError.value && !overviewBusy.value ? description.value?.savedOverview : undefined);
 const overviewTabRating = computed(() => details.value ? selectedReview.value?.report?.level : !overviewBusy.value ? openingBadges.value?.reviewLevel ?? savedOverview.value?.level : undefined);
+const loadingOverview = computed(() => !details.value && !detailError.value && !selectedReview.value?.phase);
 const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed, details.value?.headCommit));
 const overviewCounts = computed(() => {
@@ -204,7 +205,7 @@ watch(details, () => {
     </div>
     <Tabs v-model="tab" class="review-tabs">
       <ReviewToolbar :label="`${terms.title} sections`" :subject="terms.short" :overview-rating="overviewTabRating" :file-count="fileTabCount" :file-rating="fileTabRating" :commit-count="commitCount" :commit-rating="commitRisk"
-        :chat-open="chatOpen" :chat-available="!!details" :review-busy="!!reviewActivity" @toggle-chat="emit('toggleChat')">
+        :chat-open="chatOpen" :chat-available="!!details" :loading="!details && !detailError" :review-busy="!!reviewActivity" :whole-review-busy="!!selectedReview?.files" @toggle-chat="emit('toggleChat')">
         <template v-if="selectedReview?.phase === 'running'" #overview-icon>
           <ReviewProgress compact :label="pullActivity(selectedReview, terms.short)" />
         </template>
@@ -227,7 +228,7 @@ watch(details, () => {
           </TabsTrigger>
         </template>
         <template #actions>
-          <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
+          <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead || selectedReview?.cancelled ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
         </template>
       </ReviewToolbar>
@@ -236,6 +237,9 @@ watch(details, () => {
       </TabsContent>
       <TabsContent v-if="details || !detailError" value="overview" class="section-body">
         <ReportCard :key="selected.number" class="overview-report"
+          :cancelled="selectedReview?.cancelled"
+          :loading-overview="loadingOverview"
+          :whole-review-busy="!!selectedReview?.files"
           :outdated-head="outdatedHead"
           :review-subject="`${terms.short} overview`" :busy="selectedReview?.overviewOnly" :read-only="!details || !!selectedReview?.phase"
           :report="details ? overviewResult?.report : savedOverview"

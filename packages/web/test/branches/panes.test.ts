@@ -122,46 +122,74 @@ const reviewed = {
   cached: { files: comparison.cached?.files ?? [], overview: report },
 };
 
-it("waits for a completed overview and hides creation during a re-review", async () => {
-  const { branches, api, reviews, render } = await open();
-  const generate = vi.spyOn(api, "generatePullDraft");
-  const show = (canCreatePull: boolean) =>
-    render(
-      h(BranchDetails, {
-        controller: branches,
-        fileReviews: reviews,
-        narrow: false,
-        chatOpen: false,
-        canCreatePull,
-      }),
+it.each(["whole", "overview"] as const)(
+  "waits for a completed overview and updates creation during a %s re-review",
+  async (scope) => {
+    const { branches, api, reviews, render } = await open();
+    const generate = vi.spyOn(api, "generatePullDraft");
+    const show = (canCreatePull: boolean) =>
+      render(
+        h(BranchDetails, {
+          controller: branches,
+          fileReviews: reviews,
+          narrow: false,
+          chatOpen: false,
+          canCreatePull,
+        }),
+      );
+    expect(await show(true)).not.toContain("Create PR");
+    const savedRead = deferred<BranchComparison>();
+    vi.mocked(api.getBranchComparison).mockReturnValueOnce(savedRead.promise);
+    const loading = branches.refresh();
+    const loadingCreate = (await show(true)).match(
+      /<button[^>]*title="Generate a title[^"]*"[^>]*>/,
+    )?.[0];
+    expect(loadingCreate).toMatch(/\sdisabled(?:\s|=|>)/);
+    expect(await show(false)).not.toContain("Create PR");
+    savedRead.resolve(reviewed);
+    await loading;
+    expect(await show(false)).not.toContain("Create PR");
+    const html = await show(true);
+    expect(html).toContain("Create PR…");
+    expect(html).toMatch(
+      /<button[^>]*data-variant="quiet"[^>]*Generate a title/,
     );
-  expect(await show(true)).not.toContain("Create PR");
-  vi.mocked(api.getBranchComparison).mockResolvedValueOnce(reviewed);
-  await branches.refresh();
-  expect(await show(false)).not.toContain("Create PR");
-  const html = await show(true);
-  expect(html).toContain("Create PR…");
-  expect(html).toMatch(/<button[^>]*data-variant="quiet"[^>]*Generate a title/);
-  expect(html).not.toContain("quick_pull");
-  expect(generate).not.toHaveBeenCalled();
-  const pending = deferred<BranchReview>();
-  vi.spyOn(api, "reviewBranch").mockReturnValueOnce(pending.promise);
-  const running = branches.runReview();
-  const busy = await show(true);
-  expect(busy).not.toContain("Create PR");
-  const cancel = busy.match(
-    /<button[^>]*aria-label="Cancel review: whole branch"[^>]*>/,
-  )?.[0];
-  expect(cancel).toContain('data-variant="quiet"');
-  expect(cancel).not.toMatch(/\sdisabled(?:\s|=|>)/);
-  pending.resolve({
-    revision: comparison.revision,
-    files: [],
-    overview: report,
-  });
-  await running;
-  expect(await show(true)).toContain("Create PR…");
-});
+    expect(html).not.toContain("quick_pull");
+    expect(generate).not.toHaveBeenCalled();
+    const pending = deferred<BranchReview>();
+    vi.spyOn(api, "reviewBranch").mockReturnValueOnce(pending.promise);
+    const running =
+      scope === "whole" ? branches.runReview() : branches.writeOverview();
+    const busy = await show(true);
+    if (scope === "overview") {
+      expect(busy).toContain("Create PR…");
+      const create = busy.match(
+        /<button[^>]*title="Generate a title[^"]*"[^>]*>/,
+      )?.[0];
+      expect(create).toMatch(/\sdisabled(?:\s|=|>)/);
+      expect(await show(false)).not.toContain("Create PR");
+    } else expect(busy).not.toContain("Create PR");
+    const cancel = busy.match(
+      scope === "whole"
+        ? /<button[^>]*aria-label="Cancel review: whole branch"[^>]*>/
+        : /<button[^>]*aria-label="Cancel review: branch overview"[^>]*>/,
+    )?.[0];
+    expect(cancel).toContain('data-variant="quiet"');
+    expect(cancel).not.toMatch(/\sdisabled(?:\s|=|>)/);
+    pending.resolve({
+      revision: comparison.revision,
+      files: [],
+      overview: report,
+    });
+    await running;
+    const finished = await show(true);
+    expect(finished).toContain("Create PR…");
+    const create = finished.match(
+      /<button[^>]*title="Generate a title[^"]*"[^>]*>/,
+    )?.[0];
+    expect(create).not.toMatch(/\sdisabled(?:\s|=|>)/);
+  },
+);
 
 async function createAction() {
   const { branches, api } = await open(reviewed);
@@ -171,8 +199,35 @@ async function createAction() {
   const action = scope.run(() => useCreatePull(branches, () => allowed.value));
   expect.assert(action);
   const generate = vi.spyOn(api, "generatePullDraft");
-  return { action, generate, allowed, branches };
+  return { action, generate, allowed, branches, api };
 }
+
+it("keeps creation visible but blocks and aborts drafts while an overview is being rewritten", async () => {
+  const { action, generate, branches, api } = await createAction();
+  const open = vi.fn();
+  vi.stubGlobal("window", { desktopApi: {}, open });
+  const draft = deferred<PullDraft>();
+  generate.mockReturnValueOnce(draft.promise);
+  const drafting = action.create();
+  const pending = deferred<BranchReview>();
+  vi.spyOn(api, "reviewBranch").mockReturnValueOnce(pending.promise);
+  const rewriting = branches.writeOverview();
+  expect(action.visible.value).toBeDefined();
+  expect(action.eligible.value).toBeUndefined();
+  expect(generate.mock.lastCall?.[3].aborted).toBe(true);
+  await action.create();
+  expect(generate).toHaveBeenCalledOnce();
+  draft.resolve({ title: "Obsolete title", bullets: ["Obsolete detail."] });
+  await drafting;
+  expect(open).not.toHaveBeenCalled();
+  pending.resolve({
+    revision: comparison.revision,
+    files: reviewed.cached.files,
+    overview: report,
+  });
+  await rewriting;
+  expect(action.eligible.value).toBeDefined();
+});
 
 it("generates once, shows busy state, then opens the form with a title and bullets on desktop", async () => {
   const { action, generate } = await createAction();

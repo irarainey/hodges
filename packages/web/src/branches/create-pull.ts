@@ -11,14 +11,15 @@ export function useCreatePull(
   allowed: () => boolean | undefined,
 ) {
   const { repository, selected, comparison, generatePullDraft } = controller;
-  const eligible = computed(() => {
+  const visible = computed(() => {
     const data = comparison.value;
     if (
       allowed() &&
       data &&
       data.branch === selected.value &&
       controller.review.value?.revision === data.revision &&
-      !controller.reviewing.value &&
+      (!controller.reviewing.value ||
+        controller.progress.value?.overviewOnly) &&
       !controller.fileActivity.value?.phase &&
       !controller.restoring.value &&
       data.head !== data.mergeBase &&
@@ -26,6 +27,9 @@ export function useCreatePull(
     )
       return data;
   });
+  const eligible = computed(() =>
+    controller.reviewing.value ? undefined : visible.value,
+  );
   const pending = shallowRef<AbortController>();
   const error = ref("");
   function reset() {
@@ -87,5 +91,11 @@ export function useCreatePull(
       if (pending.value === request) pending.value = undefined;
     }
   }
-  return { eligible, busy: computed(() => !!pending.value), error, create };
+  return {
+    visible,
+    eligible,
+    busy: computed(() => !!pending.value),
+    error,
+    create,
+  };
 }
