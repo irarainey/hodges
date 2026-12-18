@@ -62,6 +62,16 @@ it.each([
   expect(createPullUrl(repo, "../topic", "main")).toBeUndefined();
 });
 
+it("requires one GitHub comparison separator and preserves dots in branch names", () => {
+  const compare = "https://github.com/example/repo/compare/";
+  expect(isRepositoryPageUrl(`${compare}release.1...fix.2?quick_pull=1`)).toBe(
+    true,
+  );
+  for (const refs of ["main", "...topic", "main...", "main...a...b"])
+    expect(isRepositoryPageUrl(`${compare}${refs}?quick_pull=1`)).toBe(false);
+  expect(isRepositoryPageUrl(`${compare}${"a...".repeat(10000)}b`)).toBe(false);
+});
+
 it.each([
   "https://github.com/example/repo",
   "https://gitlab.com/example/team/repo",

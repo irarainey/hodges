@@ -76,11 +76,13 @@ export function createPullUrl(
 // Only admit links the branch toolbar itself could have constructed.
 export function isCreatePullUrl(url: string) {
   const match =
-    /^(https:\/\/[^?#]+?)\/(?:compare\/([^/?#]+)\.\.\.([^/?#]+)|-\/merge_requests\/new|pullrequestcreate)\?([^#]+)$/.exec(
+    /^(https:\/\/[^?#]+?)\/(?:compare\/([^/?#]+)|-\/merge_requests\/new|pullrequestcreate)\?([^#]+)$/.exec(
       url,
     );
   if (!match) return false;
-  const [, repository, base, head, query] = match;
+  const [, repository, comparison, query] = match;
+  const [base, head, extra] = comparison?.split("...", 3) ?? [];
+  if (comparison && (!base || !head || extra !== undefined)) return false;
   const params = new URLSearchParams(query);
   try {
     const source = head
