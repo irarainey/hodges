@@ -7,15 +7,20 @@ import { webActivity } from "../api/activity";
 import type { BranchWorkspace } from "./branch-workspace";
 
 export function useCreatePull(
-  { repository, selected, comparison, generatePullTitle }: BranchWorkspace,
+  controller: BranchWorkspace,
   allowed: () => boolean | undefined,
 ) {
+  const { repository, selected, comparison, generatePullTitle } = controller;
   const eligible = computed(() => {
     const data = comparison.value;
     if (
       allowed() &&
       data &&
       data.branch === selected.value &&
+      controller.review.value?.revision === data.revision &&
+      !controller.reviewing.value &&
+      !controller.fileActivity.value?.phase &&
+      !controller.restoring.value &&
       data.head !== data.mergeBase &&
       createPullUrl(repository, data.branch, data.defaultBranch)
     )

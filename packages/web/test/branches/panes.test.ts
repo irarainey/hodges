@@ -88,7 +88,7 @@ const comparison: BranchComparison = {
   },
 };
 
-async function open() {
+async function open(initial = comparison) {
   const {
     controller: { branches },
     api,
@@ -99,7 +99,7 @@ async function open() {
   profile.settings.autoSummarise = false;
   profile.settings.selectedBranches = { [repo]: ["topic"] };
   profile.ready = true;
-  vi.spyOn(api, "getBranchComparison").mockResolvedValue(comparison);
+  vi.spyOn(api, "getBranchComparison").mockResolvedValue(initial);
   const comments = vi.spyOn(api, "getInlineComments");
   await branches.open("topic");
   useWorkspace(pinia).diffLayout = "inline";
@@ -116,7 +116,12 @@ async function open() {
   return { branches, api, comments, reviews, renderFiles, render };
 }
 
-it("offers a single create action only for eligible branches and waits for a click", async () => {
+const reviewed = {
+  ...comparison,
+  cached: { files: comparison.cached?.files ?? [], overview: report },
+};
+
+it("waits for a completed overview and hides creation during a re-review", async () => {
   const { branches, api, reviews, render } = await open();
   const generate = vi.spyOn(api, "generatePullTitle");
   const show = (canCreatePull: boolean) =>
@@ -129,16 +134,36 @@ it("offers a single create action only for eligible branches and waits for a cli
         canCreatePull,
       }),
     );
+  expect(await show(true)).not.toContain("Create PR");
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce(reviewed);
+  await branches.refresh();
   expect(await show(false)).not.toContain("Create PR");
   const html = await show(true);
   expect(html).toContain("Create PR…");
   expect(html).toMatch(/<button[^>]*data-variant="quiet"[^>]*Generate a title/);
   expect(html).not.toContain("quick_pull");
   expect(generate).not.toHaveBeenCalled();
+  const pending = deferred<BranchReview>();
+  vi.spyOn(api, "reviewBranch").mockReturnValueOnce(pending.promise);
+  const running = branches.runReview();
+  const busy = await show(true);
+  expect(busy).not.toContain("Create PR");
+  const cancel = busy.match(
+    /<button[^>]*aria-label="Cancel review: whole branch"[^>]*>/,
+  )?.[0];
+  expect(cancel).toContain('data-variant="quiet"');
+  expect(cancel).not.toMatch(/\sdisabled(?:\s|=|>)/);
+  pending.resolve({
+    revision: comparison.revision,
+    files: [],
+    overview: report,
+  });
+  await running;
+  expect(await show(true)).toContain("Create PR…");
 });
 
 async function createAction() {
-  const { branches, api } = await open();
+  const { branches, api } = await open(reviewed);
   const scope = effectScope();
   onTestFinished(() => scope.stop());
   const allowed = ref(true);

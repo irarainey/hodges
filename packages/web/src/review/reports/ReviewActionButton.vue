@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from "@lucide/vue";
+import { RefreshCw, X } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 
@@ -9,7 +9,7 @@ const name = computed(() => `${label.value}: ${props.subject}`);
 </script>
 
 <template>
-  <Button type="button" size="xs" :variant="busy ? 'outline' : 'quiet'" :aria-label="name" :title="name">
-    <RefreshCw v-if="!busy" aria-hidden="true" />{{ label }}
+  <Button type="button" size="xs" variant="quiet" :aria-label="name" :title="name">
+    <X v-if="busy" aria-hidden="true" /><RefreshCw v-else aria-hidden="true" />{{ label }}
   </Button>
 </template>

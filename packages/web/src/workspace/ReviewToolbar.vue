@@ -43,9 +43,9 @@ defineEmits<{ toggleChat: [] }>();
     </TabsList>
     <div class="ml-auto flex items-center gap-1">
       <slot name="actions" />
-      <Button type="button" size="xs" variant="quiet"
-        aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="!chatOpen && (!chatAvailable || reviewBusy)"
-        :title="chatOpen ? 'Close conversations' : reviewBusy ? 'Conversations are available when reviews finish.' : 'Open conversations'" @click="$emit('toggleChat')">
+      <Button v-if="!reviewBusy && (chatAvailable || chatOpen)" type="button" size="xs" variant="quiet"
+        aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen"
+        :title="chatOpen ? 'Close conversations' : 'Open conversations'" @click="$emit('toggleChat')">
         <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
       </Button>
     </div>

@@ -25,9 +25,9 @@ GitLab sends branch comparisons in a single response. If it exceeds 8 MiB, Hodge
 
 ### Open a pull or merge request
 
-Choose **Create PR…** (**Create MR…** on GitLab) in the branch toolbar. Hodges shows this action after loading the full list of open requests if none starts from this branch in this repository. Filters don't affect the check. Use **Refresh** if someone has opened or closed a request since the last update.
+Once the branch review is complete, choose **Create PR…** (**Create MR…** on GitLab) in the branch toolbar. The button appears when the overview is current, no review is running and the full list of open requests shows none from this branch in this repository. Filters don't affect the check. Use **Refresh** if someone has opened or closed a request since the last update.
 
-The button shows a spinner while your model summarises the branch changes in a short title. You don't need to run a review first. Hodges then opens the provider's form with the source and target branches selected and the generated title in the link. GitHub and GitLab prefill the title; Azure DevOps may ignore it. Check the branches and title, add a description and submit on the provider's website under your own sign-in. Hodges stays read-only and doesn't send the overview as a description.
+The button shows a spinner while your model summarises the branch changes in a short title. Hodges then opens the provider's form with the source and target branches selected and the generated title in the link. GitHub and GitLab prefill the title; Azure DevOps may ignore it. Check the branches and title, add a description and submit on the provider's website under your own sign-in. Hodges stays read-only and doesn't send the overview as a description.
 
 ## Find a pull request
 
