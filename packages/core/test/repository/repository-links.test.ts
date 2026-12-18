@@ -2,12 +2,43 @@ import { expect, it } from "vitest";
 import {
   azureFileSelectionUrl,
   commitUrl,
+  createPullUrl,
   isRepositoryPageUrl,
   parsePullRequestUrl,
   preparePullDiffLink,
   pullRequestUrl,
   sourceLineUrl,
 } from "../../src/repository/index";
+
+it.each([
+  [
+    "https://github.com/example/repo",
+    "compare/release%2F1...fix%2Fa%23b?quick_pull=1&title=Keep+A+%26+B",
+  ],
+  [
+    "https://gitlab.com/example/team/repo",
+    "-/merge_requests/new?merge_request%5Bsource_branch%5D=fix%2Fa%23b&merge_request%5Btarget_branch%5D=release%2F1&merge_request%5Btitle%5D=Keep+A+%26+B",
+  ],
+  [
+    "https://dev.azure.com/example/project/_git/repo",
+    "pullrequestcreate?sourceRef=fix%2Fa%23b&targetRef=release%2F1",
+  ],
+])("opens only the canonical new request form on %s", (repo, path) => {
+  const url = createPullUrl(repo, "fix/a#b", "release/1", "Keep A & B");
+  expect.assert(url);
+  expect(url).toBe(`${repo}/${path}`);
+  expect(isRepositoryPageUrl(new URL(url).href)).toBe(true);
+  expect(isRepositoryPageUrl(`${url}&body=private`)).toBe(false);
+  expect(isRepositoryPageUrl(`${url}#private`)).toBe(false);
+  expect(isRepositoryPageUrl(url.replace(".com/", ".com.invalid/"))).toBe(
+    false,
+  );
+  const plain = createPullUrl(repo, "topic", "main");
+  expect.assert(plain);
+  expect(isRepositoryPageUrl(plain)).toBe(true);
+  expect(createPullUrl(repo, "topic", "main", "Bad\nline")).toBe(plain);
+  expect(createPullUrl(repo, "../topic", "main")).toBeUndefined();
+});
 
 it.each([
   "https://github.com/example/repo",

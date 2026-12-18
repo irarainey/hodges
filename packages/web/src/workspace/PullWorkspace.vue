@@ -153,6 +153,7 @@ function openBranch(name: string) {
             :aria-label="selectedBranch ? 'Branch details' : `${terms.title} details`"
           >
             <BranchDetails v-if="selectedBranch" :key="selectedBranch" v-model:tab="branchTab" v-model:selected-file="branchFile" :controller="branches"
+              :can-create-pull="pullQueue?.canCreatePull(selectedBranch)"
               :file-reviews="branchFiles" :narrow="workspace.narrow" :chat-open="!!visibleChat" @toggle-chat="chat.toggle" @chat="chat.open" @back="returnToQueue" />
             <PullDetails v-else v-model:tab="tab" :controller="controller" :chat-open="!!visibleChat" @toggle-chat="chat.toggle" @chat="chat.open" @back="returnToQueue" />
           </section>

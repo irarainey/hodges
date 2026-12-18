@@ -17,7 +17,10 @@ import {
   withinFileFindingLimit,
 } from "@workspace/core/contracts";
 import { readChangedRange } from "@workspace/core/diff-lines";
-import { isGitObjectId } from "@workspace/core/repositories";
+import {
+  isGitObjectId,
+  isSuggestedPullTitle,
+} from "@workspace/core/repositories";
 import {
   isRiskScores,
   overallRisk,
@@ -231,6 +234,8 @@ export function isReviewResult(
     !("sourceLine" in value) &&
     (value.changeCount === undefined ||
       (scope === "whole PR" && count(value.changeCount))) &&
+    (value.suggestedTitle === undefined ||
+      (scope === "whole PR" && isSuggestedPullTitle(value.suggestedTitle))) &&
     (value.sources === undefined ||
       (scope === "whole PR" &&
         isOverviewSources(value.sources, String(value.summary)))) &&

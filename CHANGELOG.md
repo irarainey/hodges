@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.1
+
+### Added
+
+- Type any part of a branch name to [filter the branch picker](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr). Matching ignores case. Choose a branch from the results to enable **Add**.
+- [**Create PR…**](docs/guide/pull-list.md#open-a-pull-or-merge-request) (**Create MR…** on GitLab) appears in the branch toolbar when there's no open request from that branch. It opens the provider's form with the source and target branches selected. GitHub and GitLab prefill the title suggested by the branch overview when available. On Azure DevOps, use **Copy suggested PR title**. You edit and submit the request on the provider's website; Hodges stays read-only.
+
 ## 2.1.0
 
 ### Added

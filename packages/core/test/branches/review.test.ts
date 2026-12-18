@@ -12,6 +12,7 @@ import {
   type ReviewProgress,
   reviewBudget,
 } from "../../src/contracts/review-options";
+import { pullReviewPrompt } from "../../src/copilot/prompts";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import { reviewRequestTimeout } from "../../src/review/models/policy";
 import { ReviewError } from "../../src/review/reports/errors";
@@ -106,6 +107,7 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
     parsePullReport(
       JSON.stringify({
         changeCount: 1,
+        suggestedTitle: "Keep drafts when a save fails",
         summary: "The editor keeps drafts when a save fails.",
         scores: fixtureScores(0),
         outcomeRefs: [[0]],
@@ -120,11 +122,19 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
     revision,
     files: [{ path: "draft.ts", report: { reviewedHead: head } }],
     overview: {
+      suggestedTitle: "Keep drafts when a save fails",
       coverage: { reviewed: 1, listed: 2, excludedFiles: 1 },
       sources: { revision, sections: [{ paths: ["draft.ts"] }] },
     },
   });
   expect(model.checkDescription).not.toHaveBeenCalled();
+  expect(model.summarisePull).toHaveBeenCalledOnce();
+  expect(
+    pullReviewPrompt(
+      model.summarisePull.mock.calls[0][1],
+      reviewBudget("whole PR"),
+    ).instruction,
+  ).toContain("suggestedTitle");
   expect(model.summariseFile).toHaveBeenCalledTimes(1);
   expect(model.summarisePull.mock.calls[0][1]).toMatchObject({
     branchComparison: true,

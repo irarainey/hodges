@@ -75,6 +75,7 @@ export function checkPullFeedback<T>(value: T): T {
   if (
     value !== null &&
     (!record(value) ||
+      (value.fromFork !== undefined && value.fromFork !== true) ||
       (value.version !== undefined && typeof value.version !== "string") ||
       (value.outdatedHead !== undefined &&
         !isGitObjectId(value.outdatedHead)) ||

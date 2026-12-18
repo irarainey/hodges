@@ -115,6 +115,42 @@ async function open() {
   return { branches, api, comments, reviews, renderFiles, render };
 }
 
+it("opens the provider form from the branch toolbar with only the current title and comparison", async () => {
+  const { branches, api, reviews, render } = await open();
+  const show = (canCreatePull: boolean) =>
+    render(
+      h(BranchDetails, {
+        controller: branches,
+        fileReviews: reviews,
+        narrow: false,
+        chatOpen: false,
+        canCreatePull,
+      }),
+    );
+  expect(await show(false)).not.toContain("Create PR");
+  expect(await show(true)).toContain('quick_pull=1"');
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
+    ...comparison,
+    commits: { ...comparison.commits, truncated: false },
+  });
+  await branches.refresh();
+  expect(await show(true)).toContain("quick_pull=1&amp;title=Guard+a+value");
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce({
+    ...comparison,
+    cached: {
+      files: [],
+      overview: { ...report, suggestedTitle: "Keep drafts" },
+    },
+  });
+  await branches.refresh();
+  const html = await show(true);
+  expect(html).toContain("Create PR…");
+  expect(html).toContain(
+    `href="${repo}/compare/trunk...topic?quick_pull=1&amp;title=Keep+drafts"`,
+  );
+  expect(await show(false)).not.toContain("quick_pull");
+});
+
 it("adds collapsed sources to the branch overview while leaving older saved explanations unchanged", async () => {
   const { branches, api, reviews, render } = await open();
   const show = () =>

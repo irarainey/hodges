@@ -6,6 +6,7 @@ import {
   readChangedRange,
 } from "../../diff/lines";
 import type { PullDetails } from "../../pulls/context";
+import { isSuggestedPullTitle } from "../../repository/create-pull";
 import type { PullEvidence } from "../overview/evidence";
 import { overviewReportSources } from "../overview/report-sources";
 import {
@@ -184,7 +185,15 @@ export function parsePullReport(
   profile: ReviewProfile = "code",
   evidence?: PullEvidence,
 ): PullReport {
-  const data = parseData(content);
+  const { suggestedTitle, ...data } = parseData(content);
+  if (
+    suggestedTitle !== undefined &&
+    (!evidence?.branchComparison || !isSuggestedPullTitle(suggestedTitle))
+  )
+    throw new ReviewFormatError(
+      "Only branch overviews may include suggestedTitle: one plain-text line of at most 100 characters.",
+      "invalid-fields",
+    );
   const opening =
     budget.scope === "whole PR"
       ? overviewOpening(
@@ -194,9 +203,12 @@ export function parsePullReport(
         )
       : undefined;
   if (opening) data.summary = opening.summary;
-  const count =
+  const metadata =
     budget.scope === "whole PR" && typeof data.changeCount === "number"
-      ? { changeCount: data.changeCount }
+      ? {
+          changeCount: data.changeCount,
+          ...(suggestedTitle && { suggestedTitle }),
+        }
       : {};
   const source = overviewReceiptSource(evidence);
   if (source) {
@@ -225,10 +237,10 @@ export function parsePullReport(
       evidence?.revision,
       sourceSteps,
     );
-    return { ...fields, ...count, ...(sources && { sources }) };
+    return { ...fields, ...metadata, ...(sources && { sources }) };
   }
   const minimum = evidence?.commitMinimum;
-  if (!minimum) return { ...summaryFields(data, budget, profile), ...count };
+  if (!minimum) return { ...summaryFields(data, budget, profile), ...metadata };
   const { checkedPaths, escalation, ...rest } = data;
   const fields = summaryFields(rest, budget, profile);
   const reviewed = new Set(

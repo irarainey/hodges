@@ -23,6 +23,12 @@ If a large branch leaves no room for a file's preview, choose **Review** on that
 
 GitLab sends branch comparisons in a single response. If it exceeds 8 MiB, Hodges stops without assigning a rating. Choose a closer target in **Preferences → Repos** if that matches what you want to review, or review the MR instead.
 
+### Open a pull or merge request
+
+Choose **Create PR…** (**Create MR…** on GitLab) in the branch toolbar. Hodges shows this action after loading the full list of open requests if none starts from this branch in this repository. Filters don't affect the check. Use **Refresh** if someone has opened or closed a request since the last update.
+
+The provider's form opens with the source and target branches selected. On GitHub and GitLab the link includes the title suggested by the branch overview, or the subject of a single commit if there's no suggestion. On Azure DevOps, use **Copy suggested PR title** beside **Create PR…** to paste it yourself. Check the branches and title, add a description and submit on the provider's website under your own sign-in. Hodges stays read-only and doesn't send the overview as a description.
+
 ## Find a pull request
 
 Select a PR title to open it, or use the card's **…** menu to refresh, review or cancel. You can open a PR as soon as its title appears. Counts and ratings load afterwards. Filtering by approval or risk waits for those checks.

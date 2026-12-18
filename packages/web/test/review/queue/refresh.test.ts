@@ -6,6 +6,67 @@ import {
 import { expect, it, onTestFinished, vi } from "vitest";
 import { pr, repository, setup } from "./fixture";
 
+it("offers creation only after a complete list and includes filtered-out drafts but not forks", async () => {
+  const { api, queue } = setup();
+  onTestFinished(queue.dispose);
+  expect(queue.canCreatePull("topic")).toBe(false);
+  api.listPullRequests
+    .mockResolvedValueOnce({
+      items: [{ ...pr(1), fromFork: true }],
+      more: true,
+    })
+    .mockResolvedValueOnce({ items: [{ ...pr(2), draft: true }], more: false });
+  await queue.refresh();
+  await queue.setTags([{ field: "state", value: "Not draft" }]);
+  expect(queue.filteredItems.value.map((item) => item.number)).toEqual([1]);
+  expect(queue.canCreatePull("topic")).toBe(false);
+  expect(queue.canCreatePull("Topic")).toBe(true);
+  api.getOpenPull.mockResolvedValueOnce(null);
+  await queue.refresh(2);
+  expect(queue.canCreatePull("topic")).toBe(true);
+  api.listPullRequests.mockRejectedValueOnce(new Error("List unavailable"));
+  await queue.refresh();
+  expect(queue.canCreatePull("topic")).toBe(false);
+});
+
+it("distinguishes fork sources from same-named branches on all three hosts", async () => {
+  const common = { title: "Change" };
+  const github = await queueItem(
+    {
+      ...common,
+      number: 1,
+      head: { ref: "topic", repo: { id: 1 } },
+      base: { ref: "main", repo: { id: 2 } },
+    },
+    true,
+  );
+  const gitlab = await queueItem(
+    {
+      ...common,
+      iid: 2,
+      source_branch: "topic",
+      target_branch: "main",
+      source_project_id: 1,
+      target_project_id: 2,
+    },
+    false,
+    undefined,
+    true,
+  );
+  const azure = await queueItem(
+    {
+      ...common,
+      pullRequestId: 3,
+      sourceRefName: "refs/heads/topic",
+      targetRefName: "refs/heads/main",
+      forkSource: { repository: { id: "other" } },
+    },
+    false,
+  );
+  for (const item of [github, gitlab, azure])
+    expect(item).toMatchObject({ source: "topic", fromFork: true });
+});
+
 it("replaces the last PR preview before a slow branch scan finishes", async () => {
   let release!: () => void;
   const { api, queue } = setup(

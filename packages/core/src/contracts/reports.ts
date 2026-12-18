@@ -209,6 +209,7 @@ export function isDescriptionVerdict(
 export interface PullReport extends ReviewSummary {
   findings?: never;
   changeCount?: number;
+  suggestedTitle?: string;
   sources?: OverviewSources;
   failedFilePaths?: string[];
   descriptionCheck?: {

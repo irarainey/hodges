@@ -96,7 +96,7 @@ export function pullReviewPrompt(
   const task = reviewPrompt(scope, budget, profile);
   if (branchComparison)
     task.instruction +=
-      "\nThis is a branch comparison against the selected base branch, not an open pull request. Describe what the branch introduces. There is no PR title or description to assess.";
+      '\nThis is a branch comparison against the selected base branch, not an open pull request. Describe what the branch introduces. There is no PR title or description to assess. Also return "suggestedTitle" in the JSON: one short, plain-text sentence summarising the net change for a pull request title, at most 100 characters on one line. Start with a verb. Omit ratings, review commentary and Markdown. Do not count this title in outcomeRefs.';
   if (scope === "commit") return task;
   const max = overviewBodyWords(budget.summary.max, expectedChangeCount);
   const target = Math.floor(max * 0.8);
