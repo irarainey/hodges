@@ -12,7 +12,7 @@ import {
   type ReviewProgress,
   reviewBudget,
 } from "../../src/contracts/review-options";
-import { pullReviewPrompt } from "../../src/copilot/prompts";
+import { pullReviewPrompt } from "../../src/prompts/builder";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import { reviewRequestTimeout } from "../../src/review/models/policy";
 import { ReviewError } from "../../src/review/reports/errors";

@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { reviewBudget } from "../../src/contracts/review-options";
-import { pullReviewPrompt } from "../../src/copilot/prompts";
 import {
   activityLog,
   diagnosticLine,
 } from "../../src/observability/activity-log";
+import { pullReviewPrompt } from "../../src/prompts/builder";
 import type { PullEvidence } from "../../src/review/overview/evidence";
 import { parsePullReport } from "../../src/review/reports/parse";
 import { fixtureScores } from "../fixtures/risk-scores";

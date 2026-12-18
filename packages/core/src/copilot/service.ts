@@ -22,6 +22,15 @@ import {
 } from "../contracts/review-options";
 import type { ReviewPatch } from "../diff/patch";
 import { type Activity, trackWork } from "../observability/activity-log";
+import {
+  chatPrompt,
+  descriptionPrompt,
+  evidenceMessage,
+  fileSummaryPrompt,
+  overviewGroupPrompt,
+  pullReviewPrompt,
+  rubberduckInstruction,
+} from "../prompts/builder";
 import { copilotModelError } from "../review/models/available";
 import {
   assessmentTimeoutMs,
@@ -44,15 +53,6 @@ import {
 } from "../review/reports/parse";
 import { chatAnswer } from "./chat-answer";
 import { fileAssessment } from "./file-assessment";
-import {
-  chatPrompt,
-  descriptionPrompt,
-  evidenceMessage,
-  fileSummaryPrompt,
-  overviewGroupPrompt,
-  pullReviewPrompt,
-  rubberduckInstruction,
-} from "./prompts";
 import {
   type RuntimeOptions,
   type UseClient,

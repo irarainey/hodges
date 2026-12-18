@@ -24,13 +24,9 @@ await rm(runtime, { recursive: true, force: true });
 await mkdir(runtime, { recursive: true });
 await stageWindowsRuntime(runtime);
 bun(["../core/scripts/trim-sdk-tools.ts", runtime]);
-await cp(
-  resolve(desktop, "../core/src/copilot/prompts"),
-  resolve(runtime, "prompts"),
-  {
-    recursive: true,
-  },
-);
+await cp(resolve(desktop, "../../prompts"), resolve(runtime, "prompts"), {
+  recursive: true,
+});
 bun([
   "run",
   "--cwd",

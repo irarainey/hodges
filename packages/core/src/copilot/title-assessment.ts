@@ -1,8 +1,8 @@
 import { conversationTitleLimit, type ReviewChatTurn } from "../contracts/chat";
+import { conversationTitlePrompt, pullDraftPrompt } from "../prompts/builder";
 import { isPullDraft } from "../repository/create-pull";
 import { ReviewFormatError } from "../review/reports/errors";
 import { parseData } from "../review/reports/json";
-import { conversationTitlePrompt, pullDraftPrompt } from "./prompts";
 
 export function conversationTitle(opening: ReviewChatTurn) {
   return {

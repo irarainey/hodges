@@ -9,7 +9,7 @@ import {
   fileSummaryPrompt,
   overviewGroupPrompt,
   reviewPrompt,
-} from "../../src/copilot/prompts";
+} from "../../src/prompts/builder";
 
 it("requires bare JSON in structured system prompts, not in text replies", () => {
   const rule = "Return exactly one valid JSON value in the requested shape";
@@ -31,7 +31,7 @@ it("requires bare JSON in structured system prompts, not in text replies", () =>
 
 it("uses the same pair-programmer guidance for file, commit and PR reviews and follow-up chat", () => {
   const guidance = readFileSync(
-    new URL("../../src/copilot/prompts/pair-programmer.md", import.meta.url),
+    new URL("../../../../prompts/pair-programmer.md", import.meta.url),
     "utf8",
   )
     .replaceAll("\r\n", "\n")

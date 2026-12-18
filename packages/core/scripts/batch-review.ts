@@ -6,10 +6,10 @@ import {
   type ReviewLength,
   reviewBudget,
 } from "../src/contracts/api";
-import { formatReviewInstructions } from "../src/copilot/prompts";
 import { CopilotService } from "../src/copilot/service";
 import type { FilePatch } from "../src/diff/file-change";
 import { changedDiffLines } from "../src/diff/lines";
+import { formatReviewInstructions } from "../src/prompts/builder";
 import {
   parseFileReport,
   ReviewFormatError,

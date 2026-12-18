@@ -26,6 +26,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
        \( -name '*.d.ts' -o -name '*.d.cts' -o -name '*.d.mts' -o -name '*.map' \
           -o -path '*/node_modules/zod/src/*' \) -delete
 COPY packages/core/src packages/core/src
+COPY prompts prompts
 COPY packages/server/src packages/server/src
 COPY --from=web /app/packages/web/dist packages/web/dist
 RUN install -d -m 0700 -o node -g node /var/lib/hodges

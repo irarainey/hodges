@@ -797,7 +797,7 @@ it("keeps follow-ups tool-free and returns only a scope reminder for an unrelate
   );
   expect(answer).not.toContain("Unrelated output");
   const sharedBoundary = readFileSync(
-    new URL("../../src/copilot/prompts/review-boundary.md", import.meta.url),
+    new URL("../../../../prompts/review-boundary.md", import.meta.url),
     "utf8",
   )
     .replaceAll("\r\n", "\n")
