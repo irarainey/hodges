@@ -341,6 +341,7 @@ export function useBranchWorkspace(
     reading,
     restoring: computed(() => !!current.value?.restoring),
     reviewing: computed(() => !!current.value?.progress?.phase),
+    cancelled: computed(() => !!current.value?.cancelled),
     progress: computed(() => current.value?.progress),
     completed: computed(() => current.value?.completed ?? emptyFiles),
     hostFiles: computed(() => current.value?.events ?? emptyEvents),

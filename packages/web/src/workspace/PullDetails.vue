@@ -15,6 +15,7 @@ import { useCommentRead } from "../diff/provider-comments";
 import UserComments from "../diff/UserComments.vue";
 import { useWorkspaceProfile } from "../preferences/workspace-profile";
 import { repositoryProviders, useRequestTerms } from "../repository/provider-presentation";
+import RepositoryError from "../repository/RepositoryError.vue";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import CommitList from "../review/commits/CommitList.vue";
 import ChangedFiles from "../review/files/ChangedFiles.vue";
@@ -50,6 +51,15 @@ const profile = useWorkspaceProfile();
 const { repository, selected, selectedFile, details, description, detailError, openingBadges, pullQueue, pullReviews, fileReviews, commitReviews, cancelReview, refreshDetails, retryDetails, collapsedFileGroups } = props.controller;
 const repo = parseRepository(repository);
 const terms = useRequestTerms();
+const refreshError = computed(() => {
+  const error = pullQueue.value?.error.value;
+  return error && (!selected.value || error.number === selected.value.number) ? error : undefined;
+});
+const readError = computed(() => detailError.value || refreshError.value?.message);
+function retryList() {
+  void pullQueue.value?.refresh(refreshError.value?.number);
+  if (workspace.narrow) emit("back");
+}
 const providerName = repositoryProviders[repo.provider].name;
 const selectedReview = computed(() => selected.value && pullReviews.value?.states.get(selected.value.number));
 const selectedQueueItem = computed(() => pullQueue.value?.items.value.find(pr => pr.number === selected.value?.number));
@@ -58,6 +68,7 @@ const overviewBusy = computed(() => !!selectedReview.value?.phase && !checkingDe
 const overviewResult = computed(() => overviewBusy.value ? undefined : selectedReview.value);
 const savedOverview = computed(() => !details.value && !detailError.value && !overviewBusy.value ? description.value?.savedOverview : undefined);
 const overviewTabRating = computed(() => details.value ? selectedReview.value?.report?.level : !overviewBusy.value ? openingBadges.value?.reviewLevel ?? savedOverview.value?.level : undefined);
+const loadingOverview = computed(() => !details.value && !detailError.value && !selectedReview.value?.phase);
 const checkKey = computed(() => reviewableDescriptionKey(selectedReview.value, details.value?.descriptionKey));
 const reviewCounts = computed(() => summariseFileReviews(details.value?.files.items ?? [], fileReviews.value?.completed, details.value?.headCommit));
 const overviewCounts = computed(() => {
@@ -166,11 +177,11 @@ watch(details, () => {
   </Teleport>
   <template v-if="selected">
     <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="emit('back')"
-      ><ArrowLeft /> {{ terms.title }}s</Button
+      ><ArrowLeft /> {{ readError ? "Repository list" : `${terms.title}s` }}</Button
     >
-    <ReviewHeading :repository="repository" :title="description?.title ?? selected.title" :source="selected.source" :target="selected.target">
+    <ReviewHeading :repository="repository" :title="description?.title ?? selected.title" :source="detailError ? undefined : selected.source" :target="selected.target">
       <template #reference><RepositoryLink class="shrink-0" :repository="repository" :reference="selected.number" /></template>
-      <template #metadata>
+      <template v-if="!detailError" #metadata>
         <p class="flex min-h-6 min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
           <UserRound class="size-4 shrink-0" aria-hidden="true" />
           <span class="sr-only">Author:</span>
@@ -178,7 +189,7 @@ watch(details, () => {
           <PullTimestamp :pull="selectedQueueItem ?? selected" class="pr-timestamp ml-auto max-w-[60%] shrink-0 truncate text-right" />
         </p>
       </template>
-      <template #flags>
+      <template v-if="!detailError" #flags>
         <PullStatusBadges :pr="selectedQueueItem ?? selected" :has-comments="comments?.hasComments === true" :comment-count="comments?.commentCount" :new-comments="controller.commentUpdates.recent.has(selected.number)">
           <small v-if="comments?.hasComments === null" class="text-muted-foreground" :title="`Open the ${terms.short} on the repository website to check for comments.`">Comment activity unknown</small>
           <ApprovalPill v-if="feedback" show-label :feedback="feedback" />
@@ -186,25 +197,21 @@ watch(details, () => {
         </PullStatusBadges>
       </template>
     </ReviewHeading>
-    <p v-if="discussionError" role="status" class="notice">{{ terms.short }} discussion unavailable: {{ discussionError }}
+    <p v-if="discussionError && !readError" role="status" class="notice">{{ terms.short }} discussion unavailable: {{ discussionError }}
       <Button type="button" size="xs" variant="quiet" @click="retryDiscussion">Retry loading comments</Button>
       <a class="text-primary underline" :href="pullRequestUrl(repository, selected.number)" target="_blank" rel="noopener noreferrer">Open {{ terms.short }}</a>
     </p>
-    <p v-if="outdatedHead" role="status" class="mb-3 flex items-start gap-2 rounded-md border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-sm">
+    <p v-if="outdatedHead && !detailError" role="status" class="mb-3 flex items-start gap-2 rounded-md border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-sm">
       <TriangleAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-red-700 dark:text-red-300" />
       <span><strong>Review out of date.</strong>
         The {{ terms.short }} head has changed since the review of <RepositoryLink :repository="repository" :reference="outdatedHead" :length="7" />.<template v-if="details?.headCommit"> Current head: <RepositoryLink :repository="repository" :reference="details.headCommit" :length="7" />.</template>
       </span>
     </p>
-    <div v-if="detailError" class="notice flex flex-col items-start gap-2">
-      <p role="alert">{{ detailError }}</p>
-      <Button size="sm" variant="outline" @click="retryDetails()"
-        >Retry loading {{ terms.short }} details</Button
-      >
-    </div>
-    <Tabs v-model="tab" class="review-tabs">
+    <RepositoryError v-if="readError" :repository="repository" :message="readError"
+      @retry="detailError ? retryDetails() : pullQueue?.refresh(refreshError?.number)" />
+    <Tabs v-if="details || !detailError" v-model="tab" class="review-tabs">
       <ReviewToolbar :label="`${terms.title} sections`" :subject="terms.short" :overview-rating="overviewTabRating" :file-count="fileTabCount" :file-rating="fileTabRating" :commit-count="commitCount" :commit-rating="commitRisk"
-        :chat-open="chatOpen" :chat-available="!!details" :review-busy="!!reviewActivity" @toggle-chat="emit('toggleChat')">
+        :chat-open="chatOpen" :chat-available="!!details" :loading="!details && !detailError" :review-busy="!!reviewActivity" :whole-review-busy="!!selectedReview?.files" @toggle-chat="emit('toggleChat')">
         <template v-if="selectedReview?.phase === 'running'" #overview-icon>
           <ReviewProgress compact :label="pullActivity(selectedReview, terms.short)" />
         </template>
@@ -227,15 +234,18 @@ watch(details, () => {
           </TabsTrigger>
         </template>
         <template #actions>
-          <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
+          <ReviewActionButton :subject="`whole ${terms.noun}`" :idle-label="overviewTabRating || outdatedHead || selectedReview?.cancelled ? 'Review all files again' : 'Review all files'" :busy="!!selectedReview?.files" :disabled="(!details || !!selectedReview?.phase) && !selectedReview?.files"
             @click="selectedReview?.files ? cancelReview(selected.number) : pullReviews?.review(selected.number)" />
         </template>
       </ReviewToolbar>
       <TabsContent v-if="!details && !detailError && tab !== 'overview' && tab !== 'comments' && (tab !== 'description' || !description)" :value="tab" class="section-body text-sm text-muted-foreground">
         <ReviewProgress :label="`Loading ${tab}…`" />
       </TabsContent>
-      <TabsContent v-if="details || !detailError" value="overview" class="section-body">
+      <TabsContent value="overview" class="section-body">
         <ReportCard :key="selected.number" class="overview-report"
+          :cancelled="selectedReview?.cancelled"
+          :loading-overview="loadingOverview"
+          :whole-review-busy="!!selectedReview?.files"
           :outdated-head="outdatedHead"
           :review-subject="`${terms.short} overview`" :busy="selectedReview?.overviewOnly" :read-only="!details || !!selectedReview?.phase"
           :report="details ? overviewResult?.report : savedOverview"
@@ -333,6 +343,11 @@ watch(details, () => {
         <UserComments :comments="discussion" />
       </TabsContent>
     </Tabs>
+  </template>
+  <template v-else-if="refreshError">
+    <Button v-if="workspace.narrow" size="sm" variant="ghost" @click="emit('back')"><ArrowLeft /> Repository list</Button>
+    <ReviewHeading :repository="repository" :title="`${terms.title}s`" />
+    <RepositoryError :repository="repository" :message="refreshError.message" @retry="retryList" />
   </template>
   <div v-else class="empty-pane">
     <span class="empty-mark"><GitPullRequest /></span>

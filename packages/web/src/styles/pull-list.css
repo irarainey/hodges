@@ -67,7 +67,7 @@
 .queue-item > div {
   padding-block: 1px;
 }
-.queue-item + .queue-item {
+.pull-list > li + li {
   margin-top: 0.35rem;
 }
 .queue-item:hover {

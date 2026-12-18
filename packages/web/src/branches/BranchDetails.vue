@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { repositoryProviders, requestTerms } from "../repository/provider-presentation";
+import RepositoryError from "../repository/RepositoryError.vue";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import { summariseFileReviews } from "../review/files/file-list";
 import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
@@ -26,10 +27,10 @@ import { useCreatePull } from "./create-pull";
 
 const props = defineProps<{ controller: BranchWorkspace; fileReviews: BranchFileReviews; narrow: boolean; chatOpen: boolean; canCreatePull?: boolean }>();
 const emit = defineEmits<{ back: []; toggleChat: []; chat: [id?: string, lines?: LineChatSelection] }>();
-const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, restoring, error, notice, runReview, writeOverview, cancel } = props.controller;
+const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, restoring, cancelled, error, notice, runReview, writeOverview, cancel } = props.controller;
 const { provider } = parseRepository(repository);
 const terms = requestTerms(repository);
-const { eligible, busy: drafting, error: draftError, create } = useCreatePull(props.controller, () => props.canCreatePull);
+const { visible: showCreatePull, eligible, busy: drafting, error: draftError, create } = useCreatePull(props.controller, () => props.canCreatePull);
 const tab = defineModel<string>("tab", { default: "overview" });
 const selectedFile = defineModel<string>("selectedFile");
 const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
@@ -58,7 +59,7 @@ useOverviewSourceNavigation({
 
 <template>
   <Button v-if="narrow" type="button" size="sm" variant="ghost" @click="$emit('back')"><ArrowLeft /> Repository list</Button>
-  <ReviewHeading v-if="selected" branch :repository="repository" :title="selected" :source="selected" :target="comparison?.defaultBranch">
+  <ReviewHeading v-if="selected" branch :repository="repository" :title="selected" :source="error && !comparison ? undefined : selected" :target="comparison?.defaultBranch">
     <template v-if="comparison" #reference><RepositoryLink :repository="repository" :reference="comparison.head" /></template>
     <template v-if="comparison" #metadata>
       <p class="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
@@ -67,12 +68,12 @@ useOverviewSourceNavigation({
       </p>
     </template>
   </ReviewHeading>
-  <p v-if="error && !comparison" class="notice" role="alert">{{ error }}</p>
-  <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+  <RepositoryError v-if="error && !comparison" :repository="repository" :message="error" @retry="controller.refresh()" />
+  <p v-if="notice && !cancelled" class="notice" role="status">{{ notice }}</p>
   <p v-if="draftError" class="notice" role="alert">{{ draftError }}</p>
-  <Tabs v-model="tab" class="review-tabs">
+  <Tabs v-if="comparison || !error" v-model="tab" class="review-tabs">
     <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount"
-      :chat-open="chatOpen" :chat-available="!!comparison" :review-busy="!!activity" @toggle-chat="emit('toggleChat')">
+      :chat-open="chatOpen" :chat-available="!!comparison" :loading="reading || restoring" :review-busy="!!activity" :whole-review-busy="reviewing && !progress?.overviewOnly" @toggle-chat="emit('toggleChat')">
       <template v-if="progress?.phase === 'running'" #overview-icon>
         <ReviewProgress compact :label="pullActivity(progress, 'branch')" />
       </template>
@@ -80,18 +81,21 @@ useOverviewSourceNavigation({
         <ReviewProgress compact :preparing="filePhase" :count="progress?.fileCount" />
       </template>
       <template #actions>
-        <Button v-if="eligible" type="button" size="xs" variant="quiet" :disabled="drafting" :aria-busy="drafting"
+        <Button v-if="showCreatePull || (canCreatePull && reading)" type="button" size="xs" variant="quiet" :disabled="drafting || !eligible" :aria-busy="drafting"
           :title="`Generate a title and description and open the new ${terms.noun} form on ${repositoryProviders[provider].name}`" @click="create">
           <LoaderCircle v-if="drafting" class="motion-safe:animate-spin" aria-hidden="true" />
           <GitPullRequestCreate v-else aria-hidden="true" />{{ drafting ? `Preparing ${terms.short}…` : `Create ${terms.short}…` }}
         </Button>
-        <ReviewActionButton v-if="comparison?.files.items.length" subject="whole branch" :idle-label="review ? 'Review all files again' : 'Review all files'"
-          :disabled="restoring || !!fileActivity?.phase || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
+        <ReviewActionButton v-if="reading || comparison?.files.items.length" subject="whole branch" :idle-label="review || cancelled ? 'Review all files again' : 'Review all files'"
+          :disabled="reading || restoring || !!fileActivity?.phase || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
       </template>
     </ReviewToolbar>
-    <TabsContent v-if="comparison || !error" value="overview" class="section-body">
+    <TabsContent value="overview" class="section-body">
       <ReportCard class="overview-report" branch review-subject="branch overview"
-        :report="review?.overview" :busy="progress?.overviewOnly" :read-only="!canWrite || restoring || reviewing || !!fileActivity?.phase"
+        :cancelled="cancelled"
+        :loading-overview="!reviewing && (reading || restoring)"
+        :whole-review-busy="reviewing && !progress?.overviewOnly"
+        :report="reviewing ? undefined : review?.overview" :busy="progress?.overviewOnly" :read-only="!canWrite || restoring || reviewing || !!fileActivity?.phase"
         :error="comparison ? error : undefined" :progress-label="activity ?? (reading ? 'Loading branch details…' : undefined)"
         @summarise="writeOverview" @cancel="cancel" @chat="emit('chat', $event)">
         <template v-if="progress?.writingSince !== undefined" #progress-detail><OverviewElapsed :since="progress.writingSince" /></template>

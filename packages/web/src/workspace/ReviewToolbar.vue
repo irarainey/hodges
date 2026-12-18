@@ -11,7 +11,9 @@ defineProps<{
   subject: string;
   chatOpen: boolean;
   chatAvailable: boolean;
+  loading: boolean;
   reviewBusy: boolean;
+  wholeReviewBusy: boolean;
   overviewRating?: ReviewReport["level"];
   fileRating?: ReviewReport["level"];
   commitRating?: ReviewReport["level"];
@@ -43,9 +45,9 @@ defineEmits<{ toggleChat: [] }>();
     </TabsList>
     <div class="ml-auto flex items-center gap-1">
       <slot name="actions" />
-      <Button v-if="!reviewBusy && (chatAvailable || chatOpen)" type="button" size="xs" variant="quiet"
-        aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen"
-        :title="chatOpen ? 'Close conversations' : 'Open conversations'" @click="$emit('toggleChat')">
+      <Button v-if="!wholeReviewBusy && (loading || chatAvailable || chatOpen)" type="button" size="xs" variant="quiet"
+        aria-controls="review-chat-panel" aria-label="Conversations" :aria-expanded="chatOpen" :disabled="loading || reviewBusy"
+        :title="loading ? 'Conversations are unavailable while the review is loading.' : reviewBusy ? 'Conversations are unavailable while a review is in progress.' : chatOpen ? 'Close conversations' : 'Open conversations'" @click="$emit('toggleChat')">
         <MessagesSquare aria-hidden="true" /><span class="hidden @min-[40rem]:inline">Conversations</span>
       </Button>
     </div>

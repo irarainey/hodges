@@ -9,6 +9,7 @@ import { useSession } from "../account/session";
 import BranchSection from "../branches/BranchSection.vue";
 import { useRequestTerms } from "../repository/provider-presentation";
 import RemoveRepositoryButton from "../repository/RemoveRepositoryButton.vue";
+import RepositoryErrorCard from "../repository/RepositoryErrorCard.vue";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import RepositoryPicker from "../repository/RepositoryPicker.vue";
 import PullListSort from "../review/queue/PullListSort.vue";
@@ -20,11 +21,11 @@ import type { PullWorkspaceController } from "./pull-workspace";
 import { useWorkspace } from "./workspace";
 
 const props = defineProps<{ controller: PullWorkspaceController }>();
-const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean]; branch: [name: string] }>();
+const emit = defineEmits<{ open: [pr: PullSummary, focusDetails?: boolean]; branch: [name: string]; errorDetails: [] }>();
 const workspace = useWorkspace();
 const session = useSession();
 const terms = useRequestTerms();
-const { repository, branches, selected, pullQueue, listSort, commentUpdates, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
+const { repository, branches, selected, detailError, pullQueue, listSort, commentUpdates, pullReviews, fileReviews, commitsByPull, cancelReview, close } = props.controller;
 const { selection, setSort, saving: savingSort, error: sortError, rows } = listSort;
 const tools = [{ key: "filter", label: "Filter" }, { key: "sort", label: "Sort" }] as const;
 const openTool = ref<(typeof tools)[number]["key"]>();
@@ -43,6 +44,12 @@ watch(pageCount, count => { if (page.value > count) page.value = count; });
 const refreshing = computed(() => pullQueue.value?.busy.value);
 const refreshResult = computed(() => pullQueue.value?.notice.value);
 const queueError = computed(() => pullQueue.value?.error.value);
+const failedPull = computed(() => items.value.find(pr => pr.number === queueError.value?.number));
+const failedPullOnPage = computed(() => pageItems.value.some(({ pr }) => pr.number === queueError.value?.number));
+function readError(number: number) {
+  if (selected.value?.number === number && detailError.value) return detailError.value;
+  if (queueError.value?.number === number) return queueError.value.message;
+}
 function goToPage(index: number) {
   page.value = index;
   if (!branches.selected.value) close();
@@ -117,17 +124,16 @@ function goToPage(index: number) {
     <template v-else>
       <ReviewProgress v-if="refreshing === 'all' && !items.length" aria-hidden="true"
         class="flex-1 justify-center" :label="`Loading ${terms.noun}s…`" />
-      <div v-if="queueError" class="notice flex flex-col items-start gap-2" role="alert">
-        <p>{{ queueError.message }}</p>
-        <Button v-if="queueError.reconnect" as-child size="sm" variant="outline"><RouterLink :to="{ path: '/setup', query: { step: 'repositories', repository } }">Reconnect repository</RouterLink></Button>
-        <Button v-else size="sm" variant="outline" @click="pullQueue?.refresh(queueError.number)">Retry refresh</Button>
-      </div>
       <template v-if="pullQueue">
         <p v-if="!pageItems.length && !queueError && (refreshing === undefined || refreshing === 'poll')" class="flex flex-1 items-center justify-center px-3 py-2 text-center text-xs text-muted-foreground">
           {{ items.length ? `No ${terms.noun}s match these filters.` : `No open ${terms.noun}s.` }}
         </p>
-        <ul v-if="pageItems.length" class="pull-list workspace-scroll">
+        <ul v-if="pageItems.length || queueError" class="pull-list workspace-scroll">
+          <RepositoryErrorCard v-if="queueError && !failedPullOnPage" :title="failedPull?.title ?? `${terms.title}s`" :message="queueError.message"
+            :selected="!branches.selected.value && (failedPull ? selected?.number === failedPull.number : !selected)"
+            @open="failedPull ? emit('open', failedPull, true) : emit('errorDetails')" />
           <PullQueueRow v-for="{ pr, assessment } in pageItems" :key="pr.number" :pr="pr" :assessment="assessment" :repository="repository"
+            :read-error="readError(pr.number)"
             :new-comments="commentUpdates.recent.has(pr.number)"
             :preview="pullQueue.isPreview(pr.number)"
             :selected="!branches.selected.value && selected?.number === pr.number" :state="pullReviews?.states.get(pr.number)"

@@ -12,6 +12,20 @@ import type { PullReviewState } from "../review/overview/pull-reviews";
 
 type DisplayRead = (signal: AbortSignal) => Promise<void>;
 
+export function restoredReview(data: ReviewedPullDetails): PullReviewState {
+  const report = data.cached?.pull;
+  return {
+    report,
+    revision: data.revision,
+    outdatedHead: data.cached?.outdatedHead,
+    level: report?.level,
+    partial: !!data.cached?.files.length,
+    descriptionError: undefined,
+    overviewError: undefined,
+    cancelled: undefined,
+  };
+}
+
 export function invalidatedReview(
   state: PullReviewState | undefined,
   data: ReviewedPullDetails,

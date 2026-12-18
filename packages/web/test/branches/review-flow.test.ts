@@ -83,6 +83,48 @@ function setup(automatic: boolean) {
   return { api, branches, compare, prefs, run, render };
 }
 
+it.each([false, true])(
+  "keeps saved branch actions disabled while loading (previously opened: %s)",
+  async (reopen) => {
+    const { branches, compare, render } = setup(false);
+    const saved = { ...data, cached: { files: [file], overview } };
+    if (reopen) {
+      compare.mockResolvedValueOnce(saved);
+      await branches.open(data.branch);
+      branches.close();
+    }
+    const pending = deferred<BranchComparison>();
+    compare.mockReturnValueOnce(pending.promise);
+    const opening = branches.open(data.branch);
+    const loading = await render();
+    expect(loading).toMatch(
+      /<button[^>]*aria-label="Review all files: whole branch"[^>]*disabled/,
+    );
+    expect(loading).toMatch(
+      /<button[^>]*aria-label="Conversations"[^>]*disabled/,
+    );
+    expect(loading).toContain(
+      "Conversations are unavailable while the review is loading.",
+    );
+    expect(loading).toMatch(
+      /<button[^>]*aria-label="Rewrite overview: branch overview"[^>]*disabled/,
+    );
+    expect(loading).toMatch(
+      /<button[^>]*disabled[^>]*aria-description="You can ask a question when the review finishes loading."/,
+    );
+    pending.resolve(saved);
+    await opening;
+    const loaded = await render();
+    expect(loaded).toContain(
+      'aria-label="Review all files again: whole branch"',
+    );
+    expect(loaded).toContain('aria-label="Conversations"');
+    expect(loaded).not.toMatch(
+      /<button[^>]*aria-label="(?:Conversations|Review all files again: whole branch|Rewrite overview: branch overview)"[^>]*disabled/,
+    );
+  },
+);
+
 it.each(["finished", "interrupted"])(
   "shows a failed file’s saved report separately when synthesis is %s, including after reopening",
   async (synthesis) => {
@@ -182,6 +224,12 @@ it("opens with file progress, publishes each assessment, then shows the finished
   ])
     expect(html).toContain(text);
   expect(html).not.toMatch(/Comment on PR/);
+  const cardStart = html.indexOf('class="hodges-report');
+  expect(html.slice(0, cardStart)).toContain("tab-risk");
+  const card = html.slice(cardStart);
+  expect(card.slice(0, card.indexOf("</fieldset>"))).not.toContain(
+    "risk-label",
+  );
   expect(activity).toContainEqual(
     expect.objectContaining({
       action: "queueAutomaticBranch",
@@ -192,6 +240,117 @@ it("opens with file progress, publishes each assessment, then shows the finished
     /private-finance|github\.com|Updated text/,
   );
 });
+
+it.each([false, true])(
+  "replaces the saved overview with body progress while reviewing (overview only: %s)",
+  async (overviewOnly) => {
+    const { branches, compare, run, render } = setup(false);
+    compare.mockResolvedValue({
+      ...data,
+      cached: { files: [file], overview },
+    });
+    await branches.open(data.branch);
+    expect(await render()).toContain(
+      "There are two main changes on this branch.",
+    );
+    const pending = deferred<BranchReview>();
+    run.mockReturnValueOnce(pending.promise);
+    const reviewing = overviewOnly
+      ? branches.writeOverview()
+      : branches.runReview();
+    async function checkProgress(label: string) {
+      const html = await render();
+      const cardStart = html.indexOf('class="hodges-report');
+      const toolbar = html.slice(0, cardStart);
+      const card = html.slice(cardStart);
+      const barEnd = card.indexOf("</fieldset>") + "</fieldset>".length;
+      const bar = card.slice(0, barEnd);
+      if (overviewOnly) {
+        expect(toolbar).toMatch(
+          /<button[^>]*aria-label="Conversations"[^>]*disabled/,
+        );
+        expect(toolbar).toMatch(
+          /<button[^>]*aria-label="Review all files again: whole branch"[^>]*disabled/,
+        );
+        expect(toolbar).not.toContain("Cancel review");
+        expect(bar).toContain('aria-label="Cancel review: branch overview"');
+        expect(bar).not.toContain("Ask Hodges");
+      } else {
+        expect(toolbar).not.toContain('aria-label="Conversations"');
+        expect(toolbar).not.toContain("Review all files");
+        expect(toolbar).toContain('aria-label="Cancel review: whole branch"');
+        expect(bar).not.toContain("Cancel review");
+        expect(bar).not.toContain("Ask Hodges");
+      }
+      expect(bar).not.toContain("review-progress");
+      const body = card.slice(barEnd);
+      expect(body).toContain("report-progress");
+      expect(body).toContain("motion-safe:animate-spin");
+      expect(body).toContain(label);
+      expect(body).not.toContain("There are two main changes on this branch.");
+      expect(body).not.toContain("Risk by area");
+    }
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    await checkProgress(
+      overviewOnly
+        ? "preparing the branch overview"
+        : "updating the branch overview",
+    );
+    const progress = run.mock.calls[0][7];
+    assert.isDefined(progress);
+    progress({ kind: "synthesis", revision, writing: true });
+    await checkProgress("writing the final branch overview");
+    const updated = { ...overview, summary: "The updated branch overview." };
+    pending.resolve({ revision, overview: updated, files: [file] });
+    await reviewing;
+    const html = await render();
+    expect(html).toContain(updated.summary);
+    expect(html).toContain("Ask Hodges");
+    expect(html).not.toContain("report-progress");
+    expect(html).not.toMatch(
+      /<button[^>]*aria-label="Conversations"[^>]*disabled/,
+    );
+  },
+);
+
+it.each(["whole", "overview"] as const)(
+  "shows a restart message instead of overview actions after cancelling a %s review",
+  async (scope) => {
+    const { branches, compare, run, render } = setup(false);
+    compare.mockResolvedValue({
+      ...data,
+      cached: { files: [file], overview },
+    });
+    await branches.open(data.branch);
+    const pending = deferred<BranchReview>();
+    run.mockReturnValueOnce(pending.promise);
+    const working =
+      scope === "whole" ? branches.runReview() : branches.writeOverview();
+    if (scope === "whole")
+      run.mock.calls[0][7]?.({ kind: "file-done", revision, file });
+    await branches.cancel();
+    const html = await render();
+    expect(html).toContain('aria-label="Review all files again: whole branch"');
+    const card = html.slice(html.indexOf('class="hodges-report'));
+    expect(card).toContain(
+      "Review cancelled. Choose <strong>Review all files again</strong> to restart.",
+    );
+    expect(card).not.toMatch(
+      /Ask Hodges|Rewrite overview|Write overview|There are two main changes/,
+    );
+    expect(branches.completed.value.get(file.path)).toEqual(file);
+    pending.resolve({ revision, overview, files: [file] });
+    await working;
+    expect(await render()).toContain("Review cancelled.");
+    const updated = { ...overview, summary: "Restarted branch overview." };
+    run.mockResolvedValueOnce({ revision, overview: updated, files: [file] });
+    await branches.runReview();
+    const restarted = await render();
+    expect(restarted).toContain(updated.summary);
+    expect(restarted).toContain("Ask Hodges");
+    expect(restarted).not.toContain("Review cancelled.");
+  },
+);
 
 it("browses without inference, reviews one file, and rewrites from host-owned evidence", async () => {
   const { api, branches, compare, run, render } = setup(false);
