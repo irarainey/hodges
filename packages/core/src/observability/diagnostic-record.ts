@@ -68,6 +68,7 @@ const actions = {
   reuseRepositoryToken: "update other repository tokens",
   reconnectGitHubRepositories: "reconnect GitHub repositories",
   openWorkspace: "open workspace",
+  openRepositoryError: "open repository error details",
   filterPullQueue: "filter open PRs",
   filterFilesByRisk: "filter files by risk",
   sortPullList: "sort open PRs",

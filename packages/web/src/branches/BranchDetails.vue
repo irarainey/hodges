@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { repositoryProviders, requestTerms } from "../repository/provider-presentation";
+import RepositoryError from "../repository/RepositoryError.vue";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import { summariseFileReviews } from "../review/files/file-list";
 import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
@@ -58,7 +59,7 @@ useOverviewSourceNavigation({
 
 <template>
   <Button v-if="narrow" type="button" size="sm" variant="ghost" @click="$emit('back')"><ArrowLeft /> Repository list</Button>
-  <ReviewHeading v-if="selected" branch :repository="repository" :title="selected" :source="selected" :target="comparison?.defaultBranch">
+  <ReviewHeading v-if="selected" branch :repository="repository" :title="selected" :source="error && !comparison ? undefined : selected" :target="comparison?.defaultBranch">
     <template v-if="comparison" #reference><RepositoryLink :repository="repository" :reference="comparison.head" /></template>
     <template v-if="comparison" #metadata>
       <p class="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
@@ -67,10 +68,10 @@ useOverviewSourceNavigation({
       </p>
     </template>
   </ReviewHeading>
-  <p v-if="error && !comparison" class="notice" role="alert">{{ error }}</p>
+  <RepositoryError v-if="error && !comparison" :repository="repository" :message="error" @retry="controller.refresh()" />
   <p v-if="notice && !cancelled" class="notice" role="status">{{ notice }}</p>
   <p v-if="draftError" class="notice" role="alert">{{ draftError }}</p>
-  <Tabs v-model="tab" class="review-tabs">
+  <Tabs v-if="comparison || !error" v-model="tab" class="review-tabs">
     <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount"
       :chat-open="chatOpen" :chat-available="!!comparison" :loading="reading || restoring" :review-busy="!!activity" :whole-review-busy="reviewing && !progress?.overviewOnly" @toggle-chat="emit('toggleChat')">
       <template v-if="progress?.phase === 'running'" #overview-icon>
@@ -89,7 +90,7 @@ useOverviewSourceNavigation({
           :disabled="reading || restoring || !!fileActivity?.phase || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
       </template>
     </ReviewToolbar>
-    <TabsContent v-if="comparison || !error" value="overview" class="section-body">
+    <TabsContent value="overview" class="section-body">
       <ReportCard class="overview-report" branch review-subject="branch overview"
         :cancelled="cancelled"
         :loading-overview="!reviewing && (reading || restoring)"

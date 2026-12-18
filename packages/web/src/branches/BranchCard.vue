@@ -3,6 +3,7 @@ import { Ellipsis, FileDiff, GitBranch, GitCommitHorizontal, LoaderCircle, Refre
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { useId } from "vue";
 import { Button } from "@/components/ui/button";
+import RepositoryErrorCard from "../repository/RepositoryErrorCard.vue";
 import RiskPill from "../review/reports/RiskPill.vue";
 import type { BranchWorkspace } from "./branch-workspace";
 
@@ -12,7 +13,9 @@ const detailsId = useId();
 </script>
 
 <template>
-  <li class="queue-item" :class="{ 'is-selected': selected }">
+  <RepositoryErrorCard v-if="card.error && !card.activity" branch :title="name" :message="card.error"
+    :review-failed="card.reviewFailed" :selected="selected" @open="$emit('open')" />
+  <li v-else class="queue-item" :class="{ 'is-selected': selected }">
     <div class="pull-row">
       <button type="button" class="pull-select flex min-w-0 flex-1 items-baseline gap-1.5 text-left" :aria-pressed="selected"
         :aria-describedby="detailsId" @click="$emit('open')">
@@ -54,7 +57,6 @@ const detailsId = useId();
         <span v-if="card.activity" role="status" class="inline-flex min-w-0 items-center gap-1">
           <LoaderCircle aria-hidden="true" class="size-3 shrink-0 motion-safe:animate-spin" /><span class="truncate">{{ card.activity }}…</span>
         </span>
-        <span v-else-if="card.error" role="alert" class="notice">{{ card.error }}</span>
         <span v-else-if="card.status || !card.level">{{ card.status ?? "Comparison not loaded" }}</span>
         <span v-if="card.level" class="ml-auto inline-flex shrink-0 items-center gap-1">
           <span class="queue-risk-caption">Overview risk</span><RiskPill :level="card.level" />

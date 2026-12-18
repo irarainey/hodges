@@ -3,7 +3,7 @@ import { ArrowRight, GitBranch, GitPullRequest } from "@lucide/vue";
 import { parseRepository } from "@workspace/core/repositories";
 import { computed } from "vue";
 
-const props = defineProps<{ repository: string; title: string; source: string; target?: string; branch?: boolean }>();
+const props = defineProps<{ repository: string; title: string; source?: string; target?: string; branch?: boolean }>();
 const repo = computed(() => parseRepository(props.repository));
 </script>
 
@@ -16,7 +16,7 @@ const repo = computed(() => parseRepository(props.repository));
       <template v-if="$slots.reference"><span aria-hidden="true">/</span><slot name="reference" /></template>
     </div>
     <slot name="metadata" />
-    <p class="branches">
+    <p v-if="source" class="branches">
       <span class="inline-flex min-w-0 flex-wrap items-center gap-1">
         <GitBranch aria-hidden="true" /><span class="sr-only">From branch</span><code>{{ source }}</code>
         <template v-if="target"><ArrowRight aria-hidden="true" /><span class="sr-only">to branch</span><code>{{ target }}</code></template>

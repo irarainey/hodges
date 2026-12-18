@@ -6,6 +6,7 @@ import type { SplitterPanel } from "reka-ui";
 import { computed, nextTick, provide, ref, useTemplateRef, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { webActivity } from "../api/activity";
 import BranchDetails from "../branches/BranchDetails.vue";
 import { branchFileReviews } from "../branches/branch-file-list";
 import { reviewReferences } from "../content/MarkdownText";
@@ -82,8 +83,8 @@ function moveResize(event: PointerEvent) {
 }
 async function returnToQueue() {
   const row = queue.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-  if (selectedBranch.value) workspace.mobileQueueVisible = true;
-  else close();
+  if (!selectedBranch.value) close();
+  workspace.mobileQueueVisible = true;
   await nextTick();
   (row ?? queue.value)?.focus();
 }
@@ -99,6 +100,17 @@ function openBranch(name: string) {
   workspace.mobileQueueVisible = false;
   detailPane.value?.scrollTo(0, 0);
   if (workspace.narrow) requestAnimationFrame(() => detailPane.value?.focus());
+}
+async function openErrorDetails() {
+  const finish = webActivity("openRepositoryError");
+  branches.close();
+  close();
+  await nextTick();
+  workspace.mobileQueueVisible = false;
+  await nextTick();
+  detailPane.value?.scrollTo(0, 0);
+  detailPane.value?.focus();
+  finish("completed");
 }
 </script>
 
@@ -121,7 +133,7 @@ function openBranch(name: string) {
       @resize="(width, previous) => previous !== undefined && width > 0 && workspace.saveQueueWidth(width)"
     >
       <aside ref="queue" tabindex="-1" class="queue workspace-scroll" :aria-label="`Branches and ${terms.noun}s`" :inert="!workspace.queueVisible">
-        <PullList :controller="controller" @open="openPull" @branch="openBranch" />
+        <PullList :controller="controller" @open="openPull" @branch="openBranch" @error-details="openErrorDetails" />
       </aside>
     </ResizablePanel>
     <div v-if="!workspace.narrow" class="queue-edge" :class="{ 'is-collapsed': workspace.queueCollapsed }">

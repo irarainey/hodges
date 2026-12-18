@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRequestTerms } from "../../repository/provider-presentation";
+import RepositoryErrorCard from "../../repository/RepositoryErrorCard.vue";
 import RepositoryLink from "../../repository/RepositoryLink.vue";
 import { compactReviewActivity } from "../overview/activity-label";
 import type { PullReviewState } from "../overview/pull-reviews";
@@ -16,7 +17,7 @@ import { commentCountLabel } from "./pull-queue";
 import type { queueAssessment } from "./queue-assessments";
 
 type ItemPhase = "queued" | "running";
-const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; commitPhase?: ItemPhase; filePhase?: ItemPhase; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean; preview?: boolean }>();
+const props = defineProps<{ repository: string; pr: PullSummary; assessment: ReturnType<typeof queueAssessment>; selected: boolean; state?: PullReviewState; readError?: string; commitPhase?: ItemPhase; filePhase?: ItemPhase; change?: string; newComments: boolean; refreshing: boolean; refreshDisabled: boolean; preview?: boolean }>();
 const emit = defineEmits<{ open: []; refresh: []; review: []; cancel: [] }>();
 const busy = computed(() => !!props.state?.phase);
 const terms = useRequestTerms();
@@ -27,6 +28,7 @@ const fileLabel = computed(() => {
   return `${files.truncated ? "At least " : ""}${files.count} changed ${files.count === 1 ? "file" : "files"}`;
 });
 const activity = computed(() => compactReviewActivity(props.state?.phase, props.filePhase, props.commitPhase));
+const cardError = computed(() => props.readError || props.state?.error);
 const branchLabel = computed(() => {
   const { source, target, comparison } = props.pr;
   return `From ${source} to ${target}. ${comparison?.ahead ?? "Unknown"} ahead, ${comparison?.behind ?? "unknown"} behind.${comparison?.unavailable ? ` ${comparison.unavailable}` : ""}`;
@@ -34,7 +36,8 @@ const branchLabel = computed(() => {
 </script>
 
 <template>
-  <li class="queue-item" :class="{ 'is-selected': selected }" :title="[pr.title, change, branchLabel].filter(Boolean).join('\n')">
+  <RepositoryErrorCard v-if="cardError && !activity" :title="pr.title" :message="cardError" :review-failed="!readError" :selected="selected" @open="emit('open')" />
+  <li v-else class="queue-item" :class="{ 'is-selected': selected }" :title="[pr.title, change, branchLabel].filter(Boolean).join('\n')">
     <div class="pull-row">
       <button :id="`open-pr-${pr.number}`" type="button" class="pull-select min-w-0 flex-1 text-left" :aria-pressed="selected"
         :aria-label="pr.title" :aria-describedby="`pr-flags-${pr.number} queue-status-${pr.number}`" @click="emit('open')"><strong>{{ pr.title }}</strong></button>
@@ -79,7 +82,7 @@ const branchLabel = computed(() => {
       <span class="queue-count" aria-hidden="true"><ArrowUp />{{ pr.comparison?.ahead ?? "—" }}</span>
       <span class="queue-count" aria-hidden="true"><ArrowDown />{{ pr.comparison?.behind ?? "—" }}</span>
     </div>
-    <div :id="`queue-status-${pr.number}`" class="queue-assessment" :class="{ 'flex-wrap': state?.error }">
+    <div :id="`queue-status-${pr.number}`" class="queue-assessment">
       <Badge v-if="assessment.outdatedHead && !assessment.replacingOutdated" variant="outline" class="border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
         :title="assessment.qualifier ?? 'This review is no longer current.'">
         <TriangleAlert aria-hidden="true" /><span class="sr-only">Review </span>Out of date
@@ -93,7 +96,6 @@ const branchLabel = computed(() => {
         <RiskPill :level="assessment.level" :qualifier="assessment.qualifier" />
       </span>
       <span v-else-if="!preview && !assessment.outdatedHead && !activity && !state?.error">{{ pr.partiallyReviewed || state?.partial ? "Partially reviewed" : "Not reviewed" }}</span>
-      <p v-if="state?.error" role="alert" class="notice">{{ state.error }}</p>
     </div>
   </li>
 </template>
