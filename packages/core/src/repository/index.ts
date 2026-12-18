@@ -41,7 +41,11 @@ export {
   validateGrant,
   validatePullNumber,
 } from "./address";
-export { createPullUrl, isSuggestedPullTitle } from "./create-pull";
+export {
+  createPullUrl,
+  isPullDraft,
+  isSuggestedPullTitle,
+} from "./create-pull";
 export {
   isProviderServerStatus,
   PullDetailError,

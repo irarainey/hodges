@@ -34,9 +34,12 @@ const scopes = {
   file: readPrompt("file-review"),
 };
 
-export const pullTitlePrompt = {
-  instruction: `${reviewBoundary}\n\n${readPrompt("pull-title")}`,
-  prompt: "Write a pull request title for this branch comparison:",
+export const pullDraftPrompt = {
+  instruction: `${assessmentBoundary}\n\n${readPrompt("pull-draft")}`,
+  prompt:
+    "Write a pull request title and description from this branch overview:",
+  correctionPrompt:
+    "Use the original overview. Return only the corrected JSON object with title and bullets.",
 };
 
 export function reviewCorrection(problem: string) {

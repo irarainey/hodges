@@ -1,7 +1,8 @@
-import type { PullTitleEvidence } from "../branches/pull-title";
 import { conversationTitleLimit, type ReviewChatTurn } from "../contracts/chat";
-import { isSuggestedPullTitle } from "../repository/create-pull";
-import { conversationTitlePrompt, pullTitlePrompt } from "./prompts";
+import { isPullDraft } from "../repository/create-pull";
+import { ReviewFormatError } from "../review/reports/errors";
+import { parseData } from "../review/reports/json";
+import { conversationTitlePrompt, pullDraftPrompt } from "./prompts";
 
 export function conversationTitle(opening: ReviewChatTurn) {
   return {
@@ -27,19 +28,22 @@ export function conversationTitle(opening: ReviewChatTurn) {
   };
 }
 
-export function pullTitle(evidence: PullTitleEvidence) {
+export function pullDraft(overview: string) {
   return {
     task: {
-      ...pullTitlePrompt,
-      action: "titlePull" as const,
-      maxOutputTokens: 80,
-      evidence,
+      ...pullDraftPrompt,
+      action: "draftPull" as const,
+      maxOutputTokens: 320,
+      evidence: { overview },
     },
     parse(content: string) {
-      const title = content.trim();
-      if (!isSuggestedPullTitle(title))
-        throw new Error("The model returned an invalid request title.");
-      return title;
+      const draft = parseData(content);
+      if (!isPullDraft(draft))
+        throw new ReviewFormatError(
+          "Return a one-line title of up to 100 characters and one to three plain-text bullets of up to 120 characters each.",
+          "invalid-fields",
+        );
+      return { title: draft.title, bullets: draft.bullets };
     },
   };
 }

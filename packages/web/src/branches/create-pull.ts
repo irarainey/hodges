@@ -10,7 +10,7 @@ export function useCreatePull(
   controller: BranchWorkspace,
   allowed: () => boolean | undefined,
 ) {
-  const { repository, selected, comparison, generatePullTitle } = controller;
+  const { repository, selected, comparison, generatePullDraft } = controller;
   const eligible = computed(() => {
     const data = comparison.value;
     if (
@@ -51,19 +51,20 @@ export function useCreatePull(
     pending.value = request;
     if (tab) {
       tab.opener = null;
-      tab.document.body.textContent = "Generating title…";
+      tab.document.body.textContent = "Generating title and description…";
       request.signal.addEventListener("abort", () => tab.close(), {
         once: true,
       });
     }
     try {
-      const title = await generatePullTitle(data, request.signal);
+      const { title, bullets } = await generatePullDraft(data, request.signal);
       if (request.signal.aborted || tab?.closed) return;
       const url = createPullUrl(
         repository,
         data.branch,
         data.defaultBranch,
         title,
+        bullets,
       );
       if (!url) throw new Error("Invalid branch comparison.");
       if (tab) {
@@ -80,8 +81,8 @@ export function useCreatePull(
       tab?.close();
       error.value =
         cause instanceof StaleFileDiffError
-          ? "The branch comparison changed. Refresh and try again."
-          : "Could not prepare the request title. Try again.";
+          ? "Refresh the branch and check that its overview is current before trying again."
+          : "Could not prepare the title and description. Try again.";
     } finally {
       if (pending.value === request) pending.value = undefined;
     }

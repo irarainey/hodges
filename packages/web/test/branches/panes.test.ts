@@ -3,6 +3,7 @@ import type {
   BranchReview,
   CachedFileReport,
   FileReport,
+  PullDraft,
 } from "@workspace/core/contracts";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { createSSRApp, effectScope, h, ref, type VNode } from "vue";
@@ -123,7 +124,7 @@ const reviewed = {
 
 it("waits for a completed overview and hides creation during a re-review", async () => {
   const { branches, api, reviews, render } = await open();
-  const generate = vi.spyOn(api, "generatePullTitle");
+  const generate = vi.spyOn(api, "generatePullDraft");
   const show = (canCreatePull: boolean) =>
     render(
       h(BranchDetails, {
@@ -169,25 +170,25 @@ async function createAction() {
   const allowed = ref(true);
   const action = scope.run(() => useCreatePull(branches, () => allowed.value));
   expect.assert(action);
-  const generate = vi.spyOn(api, "generatePullTitle");
+  const generate = vi.spyOn(api, "generatePullDraft");
   return { action, generate, allowed, branches };
 }
 
-it("generates once, shows busy state, then opens the titled form on desktop", async () => {
+it("generates once, shows busy state, then opens the form with a title and bullets on desktop", async () => {
   const { action, generate } = await createAction();
   const open = vi.fn();
   vi.stubGlobal("window", { desktopApi: {}, open });
-  const title = deferred<string>();
-  generate.mockReturnValueOnce(title.promise);
+  const draft = deferred<PullDraft>();
+  generate.mockReturnValueOnce(draft.promise);
   const pending = action.create();
   expect(action.busy.value).toBe(true);
   await action.create();
   expect(generate).toHaveBeenCalledOnce();
   expect(open).not.toHaveBeenCalled();
-  title.resolve("Keep A & B");
+  draft.resolve({ title: "Keep A & B", bullets: ["Restore A.", "Save B."] });
   await pending;
   expect(open).toHaveBeenCalledWith(
-    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+A+%26+B`,
+    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+A+%26+B&body=-+Restore+A.%0A-+Save+B.`,
     "_blank",
     "noopener,noreferrer",
   );
@@ -208,21 +209,24 @@ it("reserves a browser tab during the click and closes it on failure or lost eli
   expect(action.error.value).toContain("Try again");
   expect(action.busy.value).toBe(false);
   expect(tab.close).toHaveBeenCalledOnce();
-  const title = deferred<string>();
-  generate.mockReturnValueOnce(title.promise);
+  const draft = deferred<PullDraft>();
+  generate.mockReturnValueOnce(draft.promise);
   const pending = action.create();
   expect(open).toHaveBeenCalledTimes(2);
   allowed.value = false;
   expect(generate.mock.lastCall?.[3].aborted).toBe(true);
   expect(tab.close).toHaveBeenCalledTimes(2);
-  title.resolve("Stale title");
+  draft.resolve({ title: "Stale title", bullets: ["Stale description."] });
   await pending;
   expect(link.click).not.toHaveBeenCalled();
   allowed.value = true;
-  generate.mockResolvedValueOnce("Keep drafts");
+  generate.mockResolvedValueOnce({
+    title: "Keep drafts",
+    bullets: ["Save edits."],
+  });
   await action.create();
   expect(link.href).toBe(
-    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+drafts`,
+    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+drafts&body=-+Save+edits.`,
   );
   expect(link.click).toHaveBeenCalledOnce();
 });

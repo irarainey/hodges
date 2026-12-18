@@ -84,7 +84,7 @@ export function loggedWebClient(api: ApiClient): ApiClient {
     getBranchHead: wrap("getBranchHead", api.getBranchHead),
     getBranchTarget: wrap("getBranchTarget", api.getBranchTarget),
     getBranchComparison: wrap("getBranchComparison", api.getBranchComparison),
-    generatePullTitle: wrap("generatePullTitle", api.generatePullTitle),
+    generatePullDraft: wrap("generatePullDraft", api.generatePullDraft),
     reviewBranch: (...args) =>
       wrap(
         args[6]?.overviewOnly ? "reviewBranchOverview" : "reviewBranch",

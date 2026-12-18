@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type ActivityRecord, activityLog } from "@workspace/core/activity-log";
 import {
-  generatePullTitle,
+  generatePullDraft,
   getBranchHead,
   getBranchTarget,
   listBranches,
@@ -26,7 +26,7 @@ import { createRepositorySession } from "../../src/repository/session";
 
 vi.mock("@workspace/core/branches", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@workspace/core/branches")>()),
-  generatePullTitle: vi.fn(),
+  generatePullDraft: vi.fn(),
   getBranchHead: vi.fn(),
   getBranchTarget: vi.fn(),
   openBranchComparison: vi.fn(),
@@ -180,11 +180,11 @@ it("keeps branch reads and reviews in the trusted repository session and discard
   });
   expect(reviewBranch).not.toHaveBeenCalled();
   await expect(
-    invoke(channels.generatePullTitle, input),
+    invoke(channels.generatePullDraft, input),
   ).resolves.toMatchObject({
     error: expect.stringContaining("busy"),
   });
-  expect(generatePullTitle).not.toHaveBeenCalled();
+  expect(generatePullDraft).not.toHaveBeenCalled();
   const head = "b".repeat(40);
   vi.mocked(getBranchHead).mockResolvedValueOnce({ head, mayRestore: false });
   await expect(invoke(channels.getBranchHead, input)).resolves.toEqual({
@@ -241,11 +241,15 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     vi.mocked(openBranchComparison).mock.lastCall?.[4].targetBranch?.(),
   ).toBe("private-base");
   requests.connectionTest = undefined;
-  vi.mocked(generatePullTitle).mockResolvedValueOnce("Update private-title");
-  await expect(invoke(channels.generatePullTitle, input)).resolves.toEqual({
-    value: "Update private-title",
+  const draft = {
+    title: "Update private-title",
+    bullets: ["Keep private-details."],
+  };
+  vi.mocked(generatePullDraft).mockResolvedValueOnce(draft);
+  await expect(invoke(channels.generatePullDraft, input)).resolves.toEqual({
+    value: draft,
   });
-  expect(generatePullTitle).toHaveBeenCalledWith(
+  expect(generatePullDraft).toHaveBeenCalledWith(
     engine,
     expect.objectContaining({
       ...profileOptions,
@@ -334,7 +338,7 @@ it("keeps branch reads and reviews in the trusted repository session and discard
       expect.objectContaining({ action: "reviewBranch", outcome: "cancelled" }),
       expect.objectContaining({ action: "listBranches", outcome: "completed" }),
       expect.objectContaining({
-        action: "generatePullTitle",
+        action: "generatePullDraft",
         outcome: "completed",
       }),
       expect.objectContaining({

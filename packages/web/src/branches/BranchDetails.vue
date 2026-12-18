@@ -29,7 +29,7 @@ const emit = defineEmits<{ back: []; toggleChat: []; chat: [id?: string, lines?:
 const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, restoring, error, notice, runReview, writeOverview, cancel } = props.controller;
 const { provider } = parseRepository(repository);
 const terms = requestTerms(repository);
-const { eligible, busy: generatingTitle, error: titleError, create } = useCreatePull(props.controller, () => props.canCreatePull);
+const { eligible, busy: drafting, error: draftError, create } = useCreatePull(props.controller, () => props.canCreatePull);
 const tab = defineModel<string>("tab", { default: "overview" });
 const selectedFile = defineModel<string>("selectedFile");
 const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
@@ -69,7 +69,7 @@ useOverviewSourceNavigation({
   </ReviewHeading>
   <p v-if="error && !comparison" class="notice" role="alert">{{ error }}</p>
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-  <p v-if="titleError" class="notice" role="alert">{{ titleError }}</p>
+  <p v-if="draftError" class="notice" role="alert">{{ draftError }}</p>
   <Tabs v-model="tab" class="review-tabs">
     <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount"
       :chat-open="chatOpen" :chat-available="!!comparison" :review-busy="!!activity" @toggle-chat="emit('toggleChat')">
@@ -80,10 +80,10 @@ useOverviewSourceNavigation({
         <ReviewProgress compact :preparing="filePhase" :count="progress?.fileCount" />
       </template>
       <template #actions>
-        <Button v-if="eligible" type="button" size="xs" variant="quiet" :disabled="generatingTitle" :aria-busy="generatingTitle"
-          :title="`Generate a title and open the new ${terms.noun} form on ${repositoryProviders[provider].name}`" @click="create">
-          <LoaderCircle v-if="generatingTitle" class="motion-safe:animate-spin" aria-hidden="true" />
-          <GitPullRequestCreate v-else aria-hidden="true" />{{ generatingTitle ? "Generating title…" : `Create ${terms.short}…` }}
+        <Button v-if="eligible" type="button" size="xs" variant="quiet" :disabled="drafting" :aria-busy="drafting"
+          :title="`Generate a title and description and open the new ${terms.noun} form on ${repositoryProviders[provider].name}`" @click="create">
+          <LoaderCircle v-if="drafting" class="motion-safe:animate-spin" aria-hidden="true" />
+          <GitPullRequestCreate v-else aria-hidden="true" />{{ drafting ? `Preparing ${terms.short}…` : `Create ${terms.short}…` }}
         </Button>
         <ReviewActionButton v-if="comparison?.files.items.length" subject="whole branch" :idle-label="review ? 'Review all files again' : 'Review all files'"
           :disabled="restoring || !!fileActivity?.phase || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />

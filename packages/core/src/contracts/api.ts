@@ -269,6 +269,7 @@ export type {
   BranchPage,
   BranchReview,
   BranchTargetTip,
+  PullDraft,
 } from "./branches";
 
 export {

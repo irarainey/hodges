@@ -691,24 +691,36 @@ it.each([false, true])(
   },
 );
 
-it("requests one plain branch title and rejects extra model commentary", async () => {
+it("generates a title and bullets from the overview and corrects multiline bullets without logging either", async () => {
   const sink = vi.fn();
   const model = new CopilotService({
     stateDirectory,
     activity: activityLog("server", sink),
   });
   const generate = () =>
-    model.titlePull(
+    model.draftPull(
       credentials,
-      { overview: "Keep private-drafts", subjects: [], changes: [] },
+      "Keep private-drafts",
       new AbortController().signal,
     );
-  send.mockResolvedValueOnce({ data: { content: "Restore private-drafts" } });
-  await expect(generate()).resolves.toBe("Restore private-drafts");
+  const draft = {
+    title: "Restore private-drafts",
+    bullets: ["Keep private-edits."],
+  };
+  send.mockResolvedValueOnce({ data: { content: JSON.stringify(draft) } });
+  await expect(generate()).resolves.toEqual(draft);
+  expect(send).toHaveBeenCalledOnce();
   expect(send.mock.lastCall?.[1]).toContain("Keep private-drafts");
-  send.mockResolvedValueOnce({ data: { content: "Title\nMore details" } });
-  await expect(generate()).rejects.toThrow("invalid request title");
-  expect(JSON.stringify(sink.mock.calls)).not.toContain("private-drafts");
+  send
+    .mockResolvedValueOnce({
+      data: {
+        content: JSON.stringify({ ...draft, bullets: ["First\nSecond"] }),
+      },
+    })
+    .mockResolvedValueOnce({ data: { content: JSON.stringify(draft) } });
+  await expect(generate()).resolves.toEqual(draft);
+  expect(send.mock.lastCall?.[1]).toContain("title and bullets");
+  expect(JSON.stringify(sink.mock.calls)).not.toMatch(/private-(drafts|edits)/);
 });
 
 it("names an archive from only its opening question and a brief reply excerpt, without logging either", async () => {

@@ -1,4 +1,3 @@
-import type { PullTitleEvidence } from "../branches/pull-title";
 import type {
   CommentDraft,
   CommentTarget,
@@ -9,6 +8,7 @@ import type { DescriptionEvidence } from "../review/overview/description";
 import type { PullEvidence } from "../review/overview/evidence";
 import type { OverviewInput, OverviewNote } from "../review/overview/groups";
 import type { Credentials } from "./account";
+import type { PullDraft } from "./branches";
 import type { ReviewChatInput, ReviewChatTurn } from "./chat";
 import type { DescriptionAssessment, FileReport, PullReport } from "./reports";
 import type {
@@ -68,12 +68,12 @@ export interface AnalysisEngine {
     signal: AbortSignal,
     model?: string,
   ): Promise<string>;
-  titlePull(
+  draftPull(
     credentials: Credentials,
-    evidence: PullTitleEvidence,
+    overview: string,
     signal: AbortSignal,
     model?: string,
-  ): Promise<string>;
+  ): Promise<PullDraft>;
   withPullReview?<T>(
     credentials: Credentials,
     signal: AbortSignal,

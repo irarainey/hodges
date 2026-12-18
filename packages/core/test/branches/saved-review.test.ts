@@ -1,5 +1,6 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
+  generatePullDraft,
   openBranchComparison,
   reviewBranch,
   reviewBranchFile,
@@ -32,6 +33,33 @@ function scope() {
   onTestFinished(() => db.close());
   return db.scope("signed-in");
 }
+
+it("requires a matching saved overview and discards the draft if a branch moves during inference", async () => {
+  const { refs } = provider();
+  const { revision } = await compare();
+  const options = { ...request(revision), store: scope() };
+  const draftPull = vi.fn(async () => {
+    refs.head = ancestor;
+    return {
+      title: "Keep drafts",
+      bullets: ["Restore edits after a failed save."],
+    };
+  });
+  const draft = () => generatePullDraft({ draftPull }, options);
+  await expect(draft()).rejects.toBeInstanceOf(StaleFileDiffError);
+  const { overview } = await reviewBranch(engine(), options);
+  await expect(
+    generatePullDraft({ draftPull }, { ...options, revision: "0".repeat(64) }),
+  ).rejects.toBeInstanceOf(StaleFileDiffError);
+  expect(draftPull).not.toHaveBeenCalled();
+  await expect(draft()).rejects.toBeInstanceOf(StaleFileDiffError);
+  expect(draftPull).toHaveBeenCalledWith(
+    credentials,
+    overview.summary,
+    expect.any(AbortSignal),
+    undefined,
+  );
+});
 
 it("validates the display profile without a store before reading the provider", async () => {
   const { fetch } = provider();

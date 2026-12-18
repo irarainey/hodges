@@ -1,4 +1,3 @@
-import type { PullTitleEvidence } from "../branches/pull-title";
 import type {
   CommentDraft,
   CommentTarget,
@@ -61,7 +60,7 @@ import {
 } from "./runtime";
 import { type AgentTask, sessionTask } from "./session";
 import { discoverModels, enabledModels, probeConnection } from "./setup";
-import { conversationTitle, pullTitle } from "./title-assessment";
+import { conversationTitle, pullDraft } from "./title-assessment";
 
 export class CopilotService implements AnalysisEngine {
   private job?:
@@ -252,13 +251,13 @@ export class CopilotService implements AnalysisEngine {
     return this.assessEvidence(credentials, signal, { ...task, model }, parse);
   }
 
-  async titlePull(
+  async draftPull(
     credentials: Credentials,
-    evidence: PullTitleEvidence,
+    overview: string,
     signal: AbortSignal,
     model?: string,
   ) {
-    const { task, parse } = pullTitle(evidence);
+    const { task, parse } = pullDraft(overview);
     return this.assessEvidence(credentials, signal, { ...task, model }, parse);
   }
 

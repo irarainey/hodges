@@ -1,6 +1,7 @@
 import type {
   ApiClient,
   BranchReview,
+  PullDraft,
   ReviewLength,
   ReviewProgress,
 } from "@workspace/core/contracts";
@@ -12,7 +13,7 @@ import {
   checkBranchProgress,
   checkBranchReview,
   checkBranchTarget,
-  checkPullTitle,
+  checkPullDraft,
 } from "./branch-payload";
 import { readRepositoryStream } from "./repository-stream";
 
@@ -22,7 +23,7 @@ type BranchApi = Pick<
   | "getBranchHead"
   | "getBranchTarget"
   | "getBranchComparison"
-  | "generatePullTitle"
+  | "generatePullDraft"
   | "reviewBranch"
   | "reviewBranchFile"
 >;
@@ -97,13 +98,13 @@ export function httpBranches(
         "GET",
         (value) => checkBranchComparison(value, branch, url),
       ),
-    generatePullTitle: (url, branch, revision, signal, model, length) =>
-      response<string>(
-        "/title",
+    generatePullDraft: (url, branch, revision, signal, model, length) =>
+      response<PullDraft>(
+        "/draft",
         { url, branch, revision, ...profile(model, length) },
         signal,
         "POST",
-        checkPullTitle,
+        checkPullDraft,
       ),
     reviewBranch: (
       url,

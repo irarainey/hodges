@@ -1,6 +1,6 @@
 import type { activityLog } from "@workspace/core/activity-log";
 import {
-  generatePullTitle,
+  generatePullDraft,
   getBranchHead,
   getBranchTarget,
   listBranches,
@@ -15,6 +15,7 @@ import type {
   BranchReview,
   BranchTargetTip,
   CachedFileReport,
+  PullDraft,
   ReviewProgress,
 } from "@workspace/core/contracts";
 import { RepositoryError } from "@workspace/core/repositories";
@@ -44,7 +45,7 @@ export function registerBranchHandlers(
       | "compare"
       | "review"
       | "file"
-      | "title",
+      | "draft",
   ): Parameters<RegisterRepositoryHandler>[2] {
     return async (input, sendProgress) => {
       if (
@@ -56,7 +57,7 @@ export function registerBranchHandlers(
         throw new RepositoryError("Invalid branch request.");
       const id = input.id;
       const request =
-        action === "review" || action === "file" || action === "title"
+        action === "review" || action === "file" || action === "draft"
           ? withActiveReview
           : withDisplayRead;
       return request(requests, id, async (cancel) => {
@@ -78,7 +79,7 @@ export function registerBranchHandlers(
           guidance: session.reviewGuidance(grant.url),
         });
         let result:
-          | string
+          | PullDraft
           | BranchHead
           | BranchTargetTip
           | BranchPage
@@ -136,8 +137,8 @@ export function registerBranchHandlers(
                 }
               : undefined,
           };
-          if (action === "title") {
-            result = await generatePullTitle(engine, common);
+          if (action === "draft") {
+            result = await generatePullDraft(engine, common);
           } else if (action === "file") {
             result = await reviewBranchFile(engine, {
               ...common,
@@ -179,9 +180,9 @@ export function registerBranchHandlers(
     run("compare"),
   );
   handle(
-    channels.generatePullTitle,
-    "Could not generate the request title.",
-    run("title"),
+    channels.generatePullDraft,
+    "Could not generate the title and description.",
+    run("draft"),
   );
   handle(
     channels.reviewBranch,

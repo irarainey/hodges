@@ -32,13 +32,16 @@ function fixture(includeRelease = false) {
   // Give this signed-in session the SQLite scope supplied by a persisted host.
   Object.assign(session, { reviews: new ReviewCache(db.scope(cookie)) });
   const summariseFile = vi.fn(async () => fileReport);
-  const titlePull = vi.fn(async () => "Update private-title");
+  const draftPull = vi.fn(async () => ({
+    title: "Update private-title",
+    bullets: ["Restore private-content."],
+  }));
   const api = createApp(
     {
       listReviewModels: vi.fn(),
       testConnection: vi.fn(),
       summariseFile,
-      titlePull,
+      draftPull,
       summarisePull: async () => report,
       answerReview: async (_credentials, _input, _signal, _model, onText) => {
         onText?.("Private answer.");
@@ -111,33 +114,36 @@ function fixture(includeRelease = false) {
     cookie,
     credentials,
     summariseFile,
-    titlePull,
+    draftPull,
     provider,
   };
 }
 
-it("generates a title from the authorised comparison without starting a review or logging the title", async () => {
+it("drafts both fields from the saved overview without rerunning the review or logging the draft", async () => {
   const host = fixture();
   const api = host.client();
-  const web = captureActivity(webActivity);
-  const logs = captureActivity(serverActivity);
   const signal = new AbortController().signal;
   const { revision } = await api.getBranchComparison(url, branch, signal);
+  const model = "private-model,second";
+  const { overview } = await api.reviewBranch(
+    url,
+    branch,
+    revision,
+    signal,
+    model,
+  );
+  host.summariseFile.mockClear();
+  const web = captureActivity(webActivity);
+  const logs = captureActivity(serverActivity);
   await expect(
-    api.generatePullTitle(
-      url,
-      branch,
-      revision,
-      signal,
-      "private-model,second",
-    ),
-  ).resolves.toBe("Update private-title");
-  expect(host.titlePull).toHaveBeenCalledWith(
+    api.generatePullDraft(url, branch, revision, signal, model),
+  ).resolves.toEqual({
+    title: "Update private-title",
+    bullets: ["Restore private-content."],
+  });
+  expect(host.draftPull).toHaveBeenCalledWith(
     host.credentials,
-    expect.objectContaining({
-      subjects: ["private-message"],
-      changes: [expect.objectContaining({ path: "private-file.ts" })],
-    }),
+    overview.summary,
     expect.any(AbortSignal),
     "private-model",
   );
@@ -146,7 +152,7 @@ it("generates a title from the authorised comparison without starting a review o
   for (const records of [logs, web]) {
     expect(records).toContainEqual(
       expect.objectContaining({
-        action: "generatePullTitle",
+        action: "generatePullDraft",
         outcome: "completed",
       }),
     );
@@ -438,7 +444,7 @@ it("uses the session grant for all branch operations, preserves stale errors and
   for (const endpoint of [
     review,
     review.replace("/review?", "/review-file?"),
-    review.replace("/review?", "/title?"),
+    review.replace("/review?", "/draft?"),
   ])
     expect(
       (

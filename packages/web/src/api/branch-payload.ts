@@ -7,7 +7,7 @@ import type {
 } from "@workspace/core/contracts";
 import {
   gitObjectIdFor,
-  isSuggestedPullTitle,
+  isPullDraft,
   parseRepository,
 } from "@workspace/core/repositories";
 import {
@@ -27,8 +27,9 @@ function revision(value: unknown) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
-export function checkPullTitle(value: unknown) {
-  if (!isSuggestedPullTitle(value)) throw new Error("Invalid request title.");
+export function checkPullDraft(value: unknown) {
+  if (!isPullDraft(value))
+    throw new Error("Invalid request title or description.");
   return value;
 }
 

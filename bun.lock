@@ -13,7 +13,7 @@
     },
     "packages/core": {
       "name": "@workspace/core",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
         "@microsoft/copilot-sdk": "2.0.11",
         "@noble/hashes": "1.8.0",
@@ -23,7 +23,7 @@
     },
     "packages/desktop": {
       "name": "@workspace/desktop",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
         "@microsoft/copilot-sdk": "2.0.11",
         "@workspace/core": "workspace:*",
@@ -36,7 +36,7 @@
     },
     "packages/server": {
       "name": "@workspace/server",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
         "@hono/node-server": "2.1.11",
         "@workspace/core": "workspace:*",
@@ -45,7 +45,7 @@
     },
     "packages/web": {
       "name": "@workspace/web",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "dependencies": {
         "@lucide/vue": "^1.81.0",
         "@vscode/codicons": "0.0.45",

@@ -29,7 +29,7 @@ export type ReviewEngine = Pick<
   Partial<
     Pick<
       AnalysisEngine,
-      "answerReview" | "titleConversation" | "titlePull" | "checkDescription"
+      "answerReview" | "titleConversation" | "draftPull" | "checkDescription"
     >
   >;
 

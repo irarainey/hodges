@@ -1,11 +1,11 @@
 # Changelog
 
-## 2.1.1
+## 2.2.0
 
 ### Added
 
 - Type any part of a branch name to [filter the branch picker](docs/guide/pull-list.md#understand-a-branch-before-opening-a-pr-or-mr). Matching ignores case. Choose a branch from the results to enable **Add**.
-- [**Create PR…**](docs/guide/pull-list.md#open-a-pull-or-merge-request) (**Create MR…** on GitLab) appears in the branch toolbar after the review finishes if there's no open request from that branch. One click generates a title and opens the provider's form with the branches selected and the title filled in where supported. You edit and submit the request on the provider's website; Hodges stays read-only.
+- [**Create PR…**](docs/guide/pull-list.md#open-a-pull-or-merge-request) (**Create MR…** on GitLab) appears in the branch toolbar after the review finishes if there's no open request from that branch. One click generates a title and short bullet-point description from the overview and opens the provider's form with the branches selected and both fields filled in where supported. You edit and submit the request on the provider's website; Hodges stays read-only.
 
 ## 2.1.0
 

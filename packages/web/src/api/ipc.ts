@@ -25,7 +25,7 @@ import {
   checkBranchProgress,
   checkBranchReview,
   checkBranchTarget,
-  checkPullTitle,
+  checkPullDraft,
 } from "./branch-payload";
 import { checkInlineComments, checkPullComments } from "./inline-comments";
 import { cancellable, progressiveRead, repositoryResult } from "./ipc-request";
@@ -96,7 +96,7 @@ export class IpcApiClient implements ApiClient {
       ),
     ).then((value) => checkBranchComparison(value, branch, url));
   }
-  generatePullTitle(
+  generatePullDraft(
     url: string,
     branch: string,
     revision: string,
@@ -106,7 +106,7 @@ export class IpcApiClient implements ApiClient {
   ) {
     return cancellable(signal, (register) =>
       repositoryResult(
-        this.bridge.generatePullTitle(
+        this.bridge.generatePullDraft(
           url,
           branch,
           revision,
@@ -115,7 +115,7 @@ export class IpcApiClient implements ApiClient {
           length,
         ),
       ),
-    ).then(checkPullTitle);
+    ).then(checkPullDraft);
   }
   reviewBranch(
     url: string,
