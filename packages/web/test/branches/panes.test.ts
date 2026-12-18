@@ -426,7 +426,7 @@ it("keeps each saved branch's counts and review status on its own card without o
   expect(api.getBranchComparison).toHaveBeenCalledTimes(1);
 });
 
-it("offers one dropdown and Add button for unfollowed branches, then returns to the cards", async () => {
+it("requires a dropdown selection before Add, even when the filter exactly matches a branch", async () => {
   const { branches, api, render } = await open();
   const sidebar = () => render(h(BranchSection, { controller: branches }));
   vi.spyOn(api, "listBranches").mockResolvedValue({
@@ -439,12 +439,14 @@ it("offers one dropdown and Add button for unfollowed branches, then returns to 
   const form = (await sidebar()).match(
     /<form\b[^>]*aria-label="Add a branch"[\s\S]*?<\/form>/,
   )?.[0];
-  expect(form).toContain("<select");
-  expect(form).toContain('value="next"');
-  expect(form).not.toContain('value="topic"');
+  expect(form).toContain('role="combobox"');
+  expect(form).toContain('aria-label="Branch to add"');
+  expect(branches.picker.matches.value).toEqual(["next"]);
   expect(form).toContain('type="submit" disabled');
   expect(form).toContain(">Add<");
-  branches.picker.choice.value = "next";
+  branches.picker.search("next");
+  expect(await sidebar()).toContain('type="submit" disabled');
+  branches.picker.choose("next");
   expect(await sidebar()).toContain('type="submit">');
   vi.spyOn(api, "updatePreferences").mockResolvedValue({
     ...useWorkspaceProfile().settings,

@@ -11,7 +11,7 @@ One visible list fills the space below the repository selector. When both are vi
 ## Understand a branch before opening a PR or MR
 
 1. Push your branch to the connected repository. Hodges reads what is on GitHub.com, GitLab.com or Azure DevOps Services; it can't read your working tree or commits you haven't pushed.
-2. Select **+** beside **Branches**, choose the pushed branch, then select **Add**. Adding the card starts tracking the branch; it doesn't call a model. If you only want to browse diffs, turn off [automatic reviews](preferences.md#review-runs) before opening the card.
+2. Select **+** beside **Branches**. Type any part of the branch name to filter the list, choose a branch from the results, then select **Add**. Adding the card starts tracking the branch; it doesn't call a model. If you only want to browse diffs, turn off [automatic reviews](preferences.md#review-runs) before opening the card.
 3. Open the card. **Files** shows what your branch changed since it last shared a commit with the target branch. Changes made only on the target aren't shown as deletions. The target starts as the repository's default; choose a different one in [Preferences → Repos](preferences.md#repos).
 4. Read the **Overview** or choose **Review all files** if you're reviewing manually. Expand a heading marked [**Sources**](review-order.md#trace-a-change-to-its-files) or go straight to **Files** to inspect a diff. Use **Ask Hodges** on the overview or a reviewed file, or **Explain these lines** on a selection.
 

@@ -9,10 +9,21 @@ export function createBranchPicker(
   repository: string,
   available: Ref<boolean>,
   defaultBranch: Ref<string | undefined>,
+  followed: Ref<string[]>,
 ) {
   const opened = ref(false);
   const choice = ref("");
-  const names = shallowRef<string[]>([]);
+  const filter = ref("");
+  const branches = shallowRef<string[]>([]);
+  const names = computed(() =>
+    branches.value.filter((name) => !followed.value.includes(name)),
+  );
+  const matches = computed(() => {
+    const query = filter.value.toLowerCase();
+    return query
+      ? names.value.filter((name) => name.toLowerCase().includes(query))
+      : names.value;
+  });
   const loading = ref(false);
   const error = ref("");
   let current: AbortController | undefined;
@@ -22,7 +33,8 @@ export function createBranchPicker(
     current = undefined;
     opened.value = false;
     loading.value = false;
-    names.value = [];
+    branches.value = [];
+    filter.value = "";
     choice.value = "";
     error.value = "";
   }
@@ -34,15 +46,15 @@ export function createBranchPicker(
     loading.value = true;
     error.value = "";
     try {
-      const branches = await listRepositoryBranches(
+      const result = await listRepositoryBranches(
         api,
         repository,
         request.signal,
       );
       if (request.signal.aborted) return;
-      defaultBranch.value = branches.defaultBranch;
-      names.value = branches.names.filter(
-        (name) => name !== branches.defaultBranch,
+      defaultBranch.value = result.defaultBranch;
+      branches.value = result.names.filter(
+        (name) => name !== result.defaultBranch,
       );
     } catch (cause) {
       if (!request.signal.aborted)
@@ -58,9 +70,20 @@ export function createBranchPicker(
   return {
     opened,
     choice,
+    filter,
+    matches,
     names,
     loading,
     error,
+    search(text: string) {
+      choice.value = "";
+      filter.value = text;
+    },
+    choose(name: string) {
+      if (!matches.value.includes(name)) return;
+      choice.value = name;
+      filter.value = "";
+    },
     open() {
       if (opened.value || !available.value) return;
       opened.value = true;
@@ -86,7 +109,13 @@ export function useFollowedBranches(
     ),
   );
   const defaultBranch = ref<string>();
-  const picker = createBranchPicker(api, repository, available, defaultBranch);
+  const picker = createBranchPicker(
+    api,
+    repository,
+    available,
+    defaultBranch,
+    names,
+  );
   const saving = ref(false);
   const saveError = ref("");
   let generation = 0;
@@ -94,7 +123,7 @@ export function useFollowedBranches(
     if (!available.value || saving.value) return;
     if (
       action === "add"
-        ? names.value.includes(name) || !picker.names.value.includes(name)
+        ? !picker.names.value.includes(name)
         : !names.value.includes(name)
     )
       return;
