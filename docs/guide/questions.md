@@ -4,7 +4,9 @@ If an explanation skips the step you're trying to understand, you don't have to 
 
 ## Ask about a review or a few lines
 
-Choose **Ask Hodges** on the **Overview** to ask how changes fit together, or on a **file review** for a question about one path: “I see how storage reports a timeout. Where does the editor use that result?” On a PR or MR you can also ask about a reviewed commit. Asking doesn't change the rating.
+Choose **Ask Hodges** on the **Overview** to ask how changes fit together, or on a **file review** for a question about one path: “I see how storage reports a timeout. Where does the editor use that result?” Asking doesn't change the rating.
+
+On a PR or MR, you can also ask about the current review of the [commit marked **HEAD**](updates.md#inspect-a-commit). Conversations about earlier commits are read-only.
 
 You can switch to a general engineering question, such as “When should I retry a timed-out save?” Hodges can explain alternatives, but it can't search the rest of the repository or run a test. For claims about this project, check the [evidence it received](first-review.md#what-a-review-shares).
 

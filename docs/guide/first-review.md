@@ -45,13 +45,12 @@ The diff you see can be shorter than the diff Hodges reviewed. In a PR, choose *
 
 ## Follow one behaviour into the diff
 
-Expand [**Sources**](review-order.md#trace-a-change-to-its-files) for **Failed saves keep the draft**. Choose **Follow this change** to start at the first step, or select the editor's path to jump straight there. Hodges switches to **Files**. Look for the blue highlight in the diff.
+Expand **Sources** for **Failed saves keep the draft** and choose **Follow this change**. If you don't see the lines you expected, check [how Hodges links an explanation to its files](review-order.md#trace-a-change-to-its-files).
 
-1. Read the diff below the editor file's review. Compare the additions and deletions side by side or in one column. Switching layouts doesn't call the model.
-2. Find the line that clears the draft. Does it run after every save attempt, or only after a successful one? Select the lines and choose **Explain these lines** if you need help with the condition.
-3. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.
-4. Use **Next** to reach the test. Does it let the save time out and then check that the draft is still there? Use **Previous** to compare the assertion with the condition in the editor. Run the test yourself if you can.
-5. Choose **Back to overview** to close the file and return to the same expanded source list.
+1. In the editor diff, find the line that clears the draft. Does it run after every save attempt, or only after a successful one? If you need help, right-click the condition and choose **Explain these lines**.
+2. Check whether autosave uses the same function as the **Save** button. If it does, the change matters in both places. If a caller isn't in the diff, read it in the repository.
+3. Use **Next** to reach the test. Does it let the save time out and then check that the draft is still there? Run the test yourself if you can.
+4. Choose **Back to overview** and compare the explanation with what you found.
 
 You may finish with an explanation you can give someone else, or with a precise question the diff doesn't answer. Either is more useful than treating a rating as approval.
 
@@ -80,6 +79,8 @@ To reply or read an older thread that no longer matches the diff, open the PR or
 
 ### Choose the view that helps you compare
 
-Use **Side by side** to follow a replacement: the old condition is under **Before** and the new one under **After**. Choose **Inline** to read the same change in one column: `-` marks removed lines and `+` marks additions. The two line-number columns refer to the old and new file respectively. Narrow windows start in **Inline**. Once you choose a layout, Hodges uses it for other files until you reload or close the app. If a preview has no complete block to compare side by side, it opens inline without changing your choice. Switching layouts doesn't retrieve missing lines.
+Use **Side by side** to follow a replacement: the old condition is under **Before** and the new one under **After**. Choose **Inline** to read the same change in one column: `-` marks removed lines and `+` marks additions. The two line-number columns refer to the old and new file respectively.
+
+Narrow windows start in **Inline**. Once you choose a layout, Hodges uses it for other files until you reload or close the app. If a preview has no complete block to compare side by side, it opens inline without changing your choice. Switching layouts doesn't retrieve missing lines or call the model.
 
 [Ask a follow-up question](questions.md) · [Understand a risk rating](risk.md) · [Guide contents](../../USERGUIDE.md)

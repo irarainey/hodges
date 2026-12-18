@@ -32,7 +32,9 @@ When a provider throttles a list read, in-flight requests may finish, but the re
 
 The host reads the [target branch](packages/core/src/branches/connection.ts) from repository preferences, never from a comparison request. Connecting a repository saves the provider's default if available. Reconnecting preserves that choice. Without a saved target, the host asks the provider for its current default.
 
-The branch toolbar checks the complete, unfiltered open request list for the source branch, excluding known forks. On click, the host [generates a title and up to three short bullets](packages/core/src/branches/pull-draft.ts) together using the lead model. It uses only the saved overview verified against the current comparison, not text supplied by the renderer. It rechecks both tips before the renderer [opens the provider's creation form](packages/core/src/repository/create-pull.ts). The link contains the branch names, title and bullet summary, not the full overview: URLs can persist in browser history and have length limits. The provider checks permissions and handles submission.
+The branch toolbar checks the complete, unfiltered open request list for the source branch, excluding known forks. For **Create PR…** or **Create MR…**, the host verifies the saved overview against the current comparison. It [generates a title and one to three short bullets](packages/core/src/branches/pull-draft.ts) from that overview, not text supplied by the renderer. It uses the first configured model (or the account default), even if another model led the Rubberduck review.
+
+The host rechecks both branch tips before the renderer [opens the provider's creation form](packages/core/src/repository/create-pull.ts). The link contains the branch names, title and bullet summary, not the full overview: URLs can persist in browser history and have length limits. The provider checks permissions and handles submission.
 
 The [comparison](packages/core/src/branches/comparison.ts) identifies the repository, both branch names, their tip commits and their common ancestor. GitHub and GitLab supply patches. For Azure, the host builds patches from the common ancestor and head file versions. The [branch review job](packages/core/src/branches/review-job.ts) rebuilds the evidence before a model call and checks that the target and tips still match before returning the result. Restoring a review or rewriting an overview requires a fresh authorised comparison and matching host-owned evidence, not file assessments supplied by the renderer. Branch reviews and chats have no PR number and don't share a PR's history.
 
@@ -163,6 +165,8 @@ Each serious file score needs a finding with a consequence category, a signed li
 
 The [repository reader](packages/core/src/repository/reader.ts) sends credentials only to the connected provider's HTTPS API: `api.github.com`, `gitlab.com` or `dev.azure.com`. It checks the destination before renewing a token, retries only that destination and refuses redirects. For GitLab, requests stay under the connected project's API path, including for MRs from forks. The only exception is `/api/v4/user`, which identifies the account behind the repository token.
 
+### Image previews
+
 Images in descriptions and posted comments are for the reader, not the model. Before fetching an image or confirming it as current, the host matches its key against the live description or the specific comment in the provider's current discussion or file comment list. It reads repository images at the PR head, GitLab uploads from the connected project and Azure attachments from the selected PR. For public GitHub media it checks each redirect and sends no credentials. Only size-limited raster images reach the renderer; these previews aren't saved to the review cache.
 
 Images requested together can share one in-flight metadata read within the same session, grant, PR and source (description, general discussion or file comments). Each image still checks its own resource. Once the metadata read finishes, later requests must read it again.
@@ -170,6 +174,8 @@ Images requested together can share one in-flight metadata read within the same 
 Each host session keeps up to 32 encoded previews (16 MiB total) in memory across descriptions and comments. A cached preview belongs to the repository grant, PR number and image key; comment keys include the kind of comment list and the provider's comment ID. When reopening a description or comment, the UI can provisionally show that preview after the host checks the active session and grant. It may briefly show the previous contents, even if the image has since been removed. The status bar indicates when cached images are being checked; a failed check removes the provisional image and shows the error beside it.
 
 The browser tab keeps copies under the same memory limits. A `204` on a cached-first read means the tab's opaque tag matches a preview in this host session; it does **not** mean the image is current. Only a separate live read can return `304 Not Modified` after the exact provider resource confirms its ETag. Otherwise the host sends new bytes or an error. Desktop follows the same two steps over IPC. Uncacheable images and explicit retries after a decode failure use the live path directly. HTTP caching stays disabled; grant replacement, removal and sign-out discard the affected previews.
+
+### Opening and refreshing requests and branches
 
 The host caches the PR title, description and the metadata needed to display the PR, not the entire provider response. On open it checks that resource with the current grant. A matching ETag lets it use the SQLite copy without downloading the response body; a provider without a validator still needs a fresh read. Comments and approvals refresh independently of the source commit.
 
@@ -185,15 +191,21 @@ On the initial list load, each authorised provider page supplies selectable rows
 
 Only the selected repository polls for updates. Automatic refresh uses the same reads as manual refresh and skips a poll if the list is busy. Switching repositories or turning polling off discards any pending page result and stops pagination.
 
-For followed branches, a repository refresh reads the authorized source refs and checks the host-selected target once for loaded comparisons. A host-cache marker is a hint to reopen a comparison on startup, never authority to display a saved rating. Unindexed older reviews may need one comparison to discover a match. Neither startup nor a target-only change triggers a model call. A source push invalidates the branch's old work; the workspace loads the new comparison if the branch is open or both automatic review settings allow it. Branch scans share the repository list's provider retry deadline. Card-menu reviews own their work independently of pane selection; removing the branch cancels its reads and review.
+For followed branches, a repository refresh checks each source branch and reads the shared target once for loaded comparisons. On startup, a cache marker tells the host which comparisons to reopen. The host must verify the comparison before showing a saved rating. Older reviews without a marker may need one comparison to find a match.
+
+Neither startup nor a change to the target alone triggers a model call. A source push invalidates the old branch review. The workspace loads the new comparison if the branch is open or both automatic review settings allow it. Branch scans share the repository list's provider retry deadline. Reviews started from a card continue when the reader switches panes. Removing the branch cancels its reads and review.
 
 A PR missing from a page may just have moved. The workspace checks whether it's still open before closing its pane. If a refresh finds the revision already under review, that review continues. For an Azure PR with a long description, the workspace reads the PR itself because the list response can shorten the text.
+
+### Repository access and token updates
 
 On both hosts, removing a repository cancels any pending connection check for that address before removing its grant. A newer connection attempt supersedes an older one, but does not replace a working grant until validation succeeds.
 
 Setup limits token updates to an explicitly confirmed list under the same GitHub owner, GitLab top-level group or Azure DevOps organisation. GitHub sign-in instead reconnects disconnected repositories belonging to the same GitHub owner. Neither path replaces a working GitHub sign-in on another repository.
 
 For a new connection, Setup can suggest the most recently saved token under that provider and owner. Status exposes repository addresses, never tokens. Setup sends the source address, and the host checks the owner and resolves the token within the current session or desktop vault. Removing or replacing the source cancels a pending check. The provider must confirm read access before the host saves a separate grant for the new repository; a shared owner alone doesn't imply access.
+
+### Patch reuse and reconstruction
 
 On a details cache miss, the host reads commit and file lists in parallel. On GitHub it also overlaps up to three pages of each list when the provider advertises a last page. The [one-use handoff](packages/core/src/pulls/snapshots/patches.ts) keeps the patches that fit its budget. Review can start with those; workers share a page fetch for the rest and verify each patch against the evidence seen on open. Restored display data cannot issue a snapshot ticket.
 

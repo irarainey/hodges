@@ -14,9 +14,11 @@ If the browser UI is slow to download, enable compression for static JavaScript 
 
 ## Sessions and storage
 
-A session cookie lets the same browser resume an unexpired session after a server restart. The cookie is HttpOnly and SameSite, and Secure over HTTPS. SQLite stores only a hash of its value. Each session has its own credentials, repository access and review cache. Signing out deletes the session and its cached data. Removing one repository deletes its access and cached data, not the rest of the session. Sessions expire **one hour after creation**, even if you're still using them. The server removes expired records on startup and while running.
+Sessions expire **one hour after creation**, even if you're still using them. The server removes expired records on startup and while running. Each session has its own credentials, repository access and review cache. Signing out deletes the session and its cached data. Removing one repository deletes its access and cached data, not the rest of the session.
 
-Restarting the server stops active reviews and discards unfinished work, pending sign-in codes and temporary copies of diffs. Completed reviews and saved previews remain available to an unexpired session.
+The same browser can resume an unexpired session using its session cookie. The cookie is HttpOnly and SameSite, and Secure over HTTPS. SQLite stores only a hash of its value.
+
+Restarting the server stops active reviews and discards unfinished work, pending sign-in codes and temporary copies of diffs. Completed reviews and saved previews remain available if the session is still valid. [Removing a model provider endpoint](#model-provider-endpoints) can end a session early.
 
 `HODGES_DATA_DIR` selects a **private, persistent directory**, defaulting to `~/.hodges/server` for a local install or `/var/lib/hodges` in the image. Keep the named volume in the Docker examples when recreating the container. Use a single server process with a local filesystem; sharing this directory between replicas is unsupported.
 
@@ -45,5 +47,7 @@ To reset **the entire instance**, stop the server and remove its data directory 
 GitHub Copilot sign-in doesn't need a custom endpoint. For direct provider connections, the server allows `https://api.openai.com/v1` and `https://api.anthropic.com` by default. To allow any other endpoint, including an Azure deployment or an endpoint without an API key, set `BYOK_BASE_URLS` to its exact base URL (comma-separated for multiple endpoints). Allow only providers you trust with [the data a review sends](guide/first-review.md#what-a-review-shares).
 
 `localhost` means the Hodges server (or its container in Docker), not the user's browser. A provider on another host needs an HTTPS address the server can reach.
+
+**Before removing an endpoint**, tell affected users to copy any reviews or chats they want to keep. If their provider URL is no longer allowed after the restart, the server deletes their session, including repository connections, reviews and chats, the next time it checks that session. Workspace preferences stay saved.
 
 With Docker, set `BYOK_BASE_URLS` in your shell and insert `--env BYOK_BASE_URLS` **before the image name** in the [run command](../DEVELOPERGUIDE.md#run-with-docker). Recreate the container for changes to take effect. Without Docker, restart the local server with the new environment. The variable contains endpoint URLs, not credentials; if the endpoint needs an API key, enter it in Hodges.

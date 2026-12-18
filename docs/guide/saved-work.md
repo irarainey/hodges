@@ -4,7 +4,7 @@ You can reopen a saved review or conversation without asking the model again. A 
 
 **Windows app:** The installer and portable ZIP use the same profile for your Windows account. Removing the app doesn't clear that profile. Reviews and chats are kept for up to 90 days; Hodges can remove the oldest entries sooner to make room. Windows encrypts saved credentials separately.
 
-**Browser:** Reviews and chats belong to a session that expires one hour after it starts, even if you're still working. On a fresh GitHub sign-in, that clock starts when Hodges issues the code, not when you approve it. The same browser can resume an unexpired session after a restart if the host keeps the [server data](../local-data.md#sessions-and-storage).
+**Browser:** Reviews and chats belong to a session that expires one hour after it starts, even if you're still working. On a fresh GitHub sign-in, that clock starts when Hodges issues the code, not when you approve it. The same browser can resume an unexpired session after a restart if the host keeps the [server data](../local-data.md#sessions-and-storage) and still allows your [model provider endpoint](../local-data.md#model-provider-endpoints).
 
 Saved overviews can include [source file paths](review-order.md#trace-a-change-to-its-files) and the comparison they refer to. Neither version encrypts saved reviews, conversations or cached source on disk. Protect the device, the server's data directory and any backups as you would the repository. Browser preferences belong to that browser, not to your GitHub account.
 

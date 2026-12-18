@@ -12,7 +12,7 @@ If the PR you're reading has closed or merged, its detail pane closes. If it's s
 
 ### Inspect a commit
 
-On a branch, **Commits** lists the commits in the comparison. Expand a row to read its message or select the ID to open it on the provider's website. To understand how those commits work together, read the branch **Overview**.
+On a branch, **Commits** shows the subject of each commit in the comparison. Select the commit ID to read the full message on the provider's website. To understand how those commits work together, read the branch **Overview**.
 
 On a PR or MR, you can also choose **Review** on a commit row, or **Review again** if it already has a review. Each row shows the local date and time when the provider supplies it. **HEAD** marks the latest commit. Only its current review supplies the rating on the **Commits** tab.
 
@@ -43,6 +43,8 @@ An open file stays in place and shows progress. If you cancel its re-review or i
 
 If a whole-branch review succeeds for some files and fails for another, **Files** can still show the last successful review for the failed file if its diff matches. That report isn't counted or used in the partial overview. Choose **Review again** on the file to retry it.
 
-Reviewing one file doesn't update the PR overview, even with automatic reviews on. To include that result, choose **Rewrite overview**. Changing models or reviewing a file again doesn't mark the saved rating **Previous risk**. Only a different source commit does.
+**On a branch**, a successful individual file review clears the old overview. Choose **Write overview** once the eligible files with complete diffs have reviews. Until you have a current overview, [**Create PR…** or **Create MR…**](pull-list.md#open-a-pull-or-merge-request) stays hidden.
+
+**On a PR or MR**, reviewing one file leaves the saved overview in place, even with automatic reviews on. To include that result, choose **Rewrite overview**. Changing models or reviewing a file again doesn't mark the saved rating **Previous risk**. Only a different source commit does.
 
 [Adjust your review preferences](preferences.md) · [Guide contents](../../USERGUIDE.md)
