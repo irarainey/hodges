@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type ActivityRecord, activityLog } from "@workspace/core/activity-log";
 import {
+  generatePullDraft,
   getBranchHead,
   getBranchTarget,
   listBranches,
@@ -25,6 +26,7 @@ import { createRepositorySession } from "../../src/repository/session";
 
 vi.mock("@workspace/core/branches", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@workspace/core/branches")>()),
+  generatePullDraft: vi.fn(),
   getBranchHead: vi.fn(),
   getBranchTarget: vi.fn(),
   openBranchComparison: vi.fn(),
@@ -177,6 +179,12 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     error: expect.stringContaining("busy"),
   });
   expect(reviewBranch).not.toHaveBeenCalled();
+  await expect(
+    invoke(channels.generatePullDraft, input),
+  ).resolves.toMatchObject({
+    error: expect.stringContaining("busy"),
+  });
+  expect(generatePullDraft).not.toHaveBeenCalled();
   const head = "b".repeat(40);
   vi.mocked(getBranchHead).mockResolvedValueOnce({ head, mayRestore: false });
   await expect(invoke(channels.getBranchHead, input)).resolves.toEqual({
@@ -233,6 +241,25 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     vi.mocked(openBranchComparison).mock.lastCall?.[4].targetBranch?.(),
   ).toBe("private-base");
   requests.connectionTest = undefined;
+  const draft = {
+    title: "Update private-title",
+    bullets: ["Keep private-details."],
+  };
+  vi.mocked(generatePullDraft).mockResolvedValueOnce(draft);
+  await expect(invoke(channels.generatePullDraft, input)).resolves.toEqual({
+    value: draft,
+  });
+  expect(generatePullDraft).toHaveBeenCalledWith(
+    engine,
+    expect.objectContaining({
+      ...profileOptions,
+      grant,
+      credentials,
+      branch,
+      revision,
+      slots: expect.any(SessionReviewSlots),
+    }),
+  );
   await expect(
     invoke(channels.reviewBranch, { ...input, overviewOnly: "yes" }),
   ).resolves.toMatchObject({ error: expect.stringContaining("overview-only") });
@@ -310,6 +337,10 @@ it("keeps branch reads and reviews in the trusted repository session and discard
     expect.arrayContaining([
       expect.objectContaining({ action: "reviewBranch", outcome: "cancelled" }),
       expect.objectContaining({ action: "listBranches", outcome: "completed" }),
+      expect.objectContaining({
+        action: "generatePullDraft",
+        outcome: "completed",
+      }),
       expect.objectContaining({
         action: "getBranchHead",
         outcome: "completed",

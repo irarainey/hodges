@@ -1,9 +1,9 @@
 import type { ReviewLength } from "../contracts/review-options";
 import { reviewBudget } from "../contracts/review-options";
 import { type ReviewPatch, reviewContext } from "../diff/patch";
+import { findingCheckInstruction, reviewPrompt } from "../prompts/builder";
 import { parseFileReport, ReviewFormatError } from "../review/reports/parse";
 import { fileReviewProfile, scorecardAreas } from "../review/reports/risk";
-import { findingCheckInstruction, reviewPrompt } from "./prompts";
 
 export function fileAssessment(change: ReviewPatch, length?: ReviewLength) {
   // Block reports are intermediate evidence; only the final explanation needs

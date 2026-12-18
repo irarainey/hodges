@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft } from "@lucide/vue";
+import { ArrowLeft, GitPullRequestCreate, LoaderCircle } from "@lucide/vue";
 import type { LineChatSelection } from "@workspace/core/contracts";
+import { parseRepository } from "@workspace/core/repositories";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { repositoryProviders, requestTerms } from "../repository/provider-presentation";
 import RepositoryLink from "../repository/RepositoryLink.vue";
 import { summariseFileReviews } from "../review/files/file-list";
 import { pullActivity, reviewActivityLabel } from "../review/overview/activity-label";
@@ -20,10 +22,14 @@ import BranchFiles from "./BranchFiles.vue";
 import type { BranchFileReviews } from "./branch-file-list";
 import { canWriteBranchOverview } from "./branch-review-evidence";
 import type { BranchWorkspace } from "./branch-workspace";
+import { useCreatePull } from "./create-pull";
 
-const props = defineProps<{ controller: BranchWorkspace; fileReviews: BranchFileReviews; narrow: boolean; chatOpen: boolean }>();
+const props = defineProps<{ controller: BranchWorkspace; fileReviews: BranchFileReviews; narrow: boolean; chatOpen: boolean; canCreatePull?: boolean }>();
 const emit = defineEmits<{ back: []; toggleChat: []; chat: [id?: string, lines?: LineChatSelection] }>();
 const { repository, selected, comparison, review, completed, fileActivity, progress, reading, reviewing, restoring, error, notice, runReview, writeOverview, cancel } = props.controller;
+const { provider } = parseRepository(repository);
+const terms = requestTerms(repository);
+const { eligible, busy: drafting, error: draftError, create } = useCreatePull(props.controller, () => props.canCreatePull);
 const tab = defineModel<string>("tab", { default: "overview" });
 const selectedFile = defineModel<string>("selectedFile");
 const counts = computed(() => summariseFileReviews(comparison.value?.files.items ?? [], completed.value, comparison.value?.head));
@@ -63,6 +69,7 @@ useOverviewSourceNavigation({
   </ReviewHeading>
   <p v-if="error && !comparison" class="notice" role="alert">{{ error }}</p>
   <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+  <p v-if="draftError" class="notice" role="alert">{{ draftError }}</p>
   <Tabs v-model="tab" class="review-tabs">
     <ReviewToolbar label="Branch sections" subject="branch" :overview-rating="review?.overview.level" :file-count="fileCount" :file-rating="counts.highest" :commit-count="commitCount"
       :chat-open="chatOpen" :chat-available="!!comparison" :review-busy="!!activity" @toggle-chat="emit('toggleChat')">
@@ -73,6 +80,11 @@ useOverviewSourceNavigation({
         <ReviewProgress compact :preparing="filePhase" :count="progress?.fileCount" />
       </template>
       <template #actions>
+        <Button v-if="eligible" type="button" size="xs" variant="quiet" :disabled="drafting" :aria-busy="drafting"
+          :title="`Generate a title and description and open the new ${terms.noun} form on ${repositoryProviders[provider].name}`" @click="create">
+          <LoaderCircle v-if="drafting" class="motion-safe:animate-spin" aria-hidden="true" />
+          <GitPullRequestCreate v-else aria-hidden="true" />{{ drafting ? `Preparing ${terms.short}…` : `Create ${terms.short}…` }}
+        </Button>
         <ReviewActionButton v-if="comparison?.files.items.length" subject="whole branch" :idle-label="review ? 'Review all files again' : 'Review all files'"
           :disabled="restoring || !!fileActivity?.phase || progress?.overviewOnly" :busy="reviewing && !progress?.overviewOnly" @click="reviewing ? cancel() : runReview()" />
       </template>

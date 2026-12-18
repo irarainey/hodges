@@ -14,7 +14,7 @@ import {
   reviewCorrection,
   reviewPrompt,
   rubberduckInstruction,
-} from "../copilot/prompts";
+} from "../prompts/builder";
 import { type ReviewProfile, scorecards } from "../review/reports/risk";
 
 export function digest(value: unknown) {

@@ -59,6 +59,11 @@ export interface BranchReview {
   retainedFiles?: CachedFileReport[];
 }
 
+export interface PullDraft {
+  title: string;
+  bullets: string[];
+}
+
 export interface BranchApi {
   getBranchTarget(url: string, signal: AbortSignal): Promise<BranchTargetTip>;
   listBranches(
@@ -78,6 +83,14 @@ export interface BranchApi {
     model?: string,
     length?: ReviewLength,
   ): Promise<BranchComparison>;
+  generatePullDraft(
+    url: string,
+    branch: string,
+    revision: string,
+    signal: AbortSignal,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<PullDraft>;
   reviewBranch(
     url: string,
     branch: string,
@@ -124,6 +137,14 @@ export interface DesktopBranchApi {
     model?: string,
     length?: ReviewLength,
   ): Promise<RepositoryReply<BranchComparison>>;
+  generatePullDraft(
+    url: string,
+    branch: string,
+    revision: string,
+    registerCancel: RegisterCancel,
+    model?: string,
+    length?: ReviewLength,
+  ): Promise<RepositoryReply<PullDraft>>;
   reviewBranch(
     url: string,
     branch: string,

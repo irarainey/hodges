@@ -67,6 +67,7 @@ export function createPullQueue(
   const cooldown = branchUpdates?.cooldown ?? { retryAt: 0 };
   const terms = requestTerms(url);
   const confirmed = shallowRef<PullSummary[]>([]);
+  const complete = ref(false);
   const preview = shallowRef<PullSummary[]>([]);
   const items = computed(() =>
     preview.value.length
@@ -137,6 +138,7 @@ export function createPullQueue(
     )
       return;
     busy.value = poll ? "poll" : (number ?? "all");
+    if (number === undefined) complete.value = false;
     dismissNotice();
     error.value = undefined;
     const signal = poll
@@ -315,7 +317,10 @@ export function createPullQueue(
         (number === undefined || number === open.number)
       )
         commentRefresh.value++;
-      if (number === undefined) initialized = true;
+      if (number === undefined) {
+        initialized = true;
+        complete.value = true;
+      }
     } catch (cause) {
       if (!disposed && !poll?.aborted) {
         if (cause instanceof RepositoryRateLimitError) {
@@ -345,6 +350,12 @@ export function createPullQueue(
   }
   return {
     items,
+    canCreatePull(branch: string) {
+      return (
+        complete.value &&
+        !confirmed.value.some((pr) => !pr.fromFork && pr.source === branch)
+      );
+    },
     ...filtering,
     applyFeedback,
     commentRefresh,

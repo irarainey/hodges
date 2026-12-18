@@ -16,6 +16,8 @@ The `#` number pairs the start and end of **one operation from one source**. It'
 
 For a branch, start with the action rather than a PR number. `list repository branches` loads the picker, `check selected branch tip` checks for a push, and `compare branch to default` fetches changes against the configured target. `review branch` and `review branch file` are model reviews, not refreshes.
 
+For [**Create PR…** or **Create MR…**](guide/pull-list.md#open-a-pull-or-merge-request), `generate request title and description` covers the whole draft request, including the branch checks. `summarise overview for request form` is the model step. After generation, look for `hand off external link` in the browser or `open provider page` on desktop. A completed handoff doesn't mean the page loaded or anyone submitted the request.
+
 For [**Sources**](guide/review-order.md#trace-a-change-to-its-files), look for `toggle overview sources`. Choosing a path records `open overview source`; **Follow this change** records `follow overview change`. Trace the remaining steps with `next overview source`, `previous overview source` and `return to overview`. These events record navigation, not the heading, path or excerpt. Selecting a file doesn't mean its diff finished loading.
 
 ## A PR won't open, or a count looks wrong

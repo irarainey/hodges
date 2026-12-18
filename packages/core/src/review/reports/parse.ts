@@ -194,7 +194,7 @@ export function parsePullReport(
         )
       : undefined;
   if (opening) data.summary = opening.summary;
-  const count =
+  const metadata =
     budget.scope === "whole PR" && typeof data.changeCount === "number"
       ? { changeCount: data.changeCount }
       : {};
@@ -225,10 +225,10 @@ export function parsePullReport(
       evidence?.revision,
       sourceSteps,
     );
-    return { ...fields, ...count, ...(sources && { sources }) };
+    return { ...fields, ...metadata, ...(sources && { sources }) };
   }
   const minimum = evidence?.commitMinimum;
-  if (!minimum) return { ...summaryFields(data, budget, profile), ...count };
+  if (!minimum) return { ...summaryFields(data, budget, profile), ...metadata };
   const { checkedPaths, escalation, ...rest } = data;
   const fields = summaryFields(rest, budget, profile);
   const reviewed = new Set(

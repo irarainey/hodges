@@ -29,6 +29,7 @@ export type ServerEngine = Pick<
       AnalysisEngine,
       | "answerReview"
       | "titleConversation"
+      | "draftPull"
       | "checkDescription"
       | "combineFileSummaries"
       | "combineOverviewGroup"
@@ -66,6 +67,7 @@ export function createApp(
   app.use("/api/repositories", bodyLimit({ maxSize: 16000 }));
   app.use("/api/repositories/chat", bodyLimit({ maxSize: 32 * 1024 }));
   app.use("/api/repositories/branches/review", bodyLimit({ maxSize: 0 }));
+  app.use("/api/repositories/branches/draft", bodyLimit({ maxSize: 0 }));
   app.use("/api/repositories/branches/review-file", bodyLimit({ maxSize: 0 }));
   app.use("/api/preferences", bodyLimit({ maxSize: 1024 * 1024 }));
   app.use("/api/diagnostics/renderer", bodyLimit({ maxSize: 16 * 1024 }));

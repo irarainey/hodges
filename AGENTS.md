@@ -4,7 +4,7 @@ These instructions and the [path-specific rules](.github/instructions) are for c
 
 Preserve the application behaviour tagged `CRITICAL`. If a proposed change to Hodges would contradict it, stop and flag the conflict. For example, Hodges cannot edit a repository it reviews; that does not prevent a contributor from editing and testing Hodges itself.
 
-Keep development guidance here or in the linked contributor docs. Instructions sent to a model **by the running application** belong to the [core prompt builder](packages/core/src/copilot/prompts.ts) and its [prompt templates](packages/core/src/copilot/prompts). Do not use contributor docs as review prompts or treat a review prompt as instructions for development work.
+Keep development guidance here or in the linked contributor docs. Instructions sent to a model **by the running application** belong in the [shared prompt templates](prompts) and [core prompt builder](packages/core/src/prompts/builder.ts). Do not use contributor docs as review prompts or treat a review prompt as instructions for development work.
 
 Open ARCHITECTURE.md, DECISIONS.md, an individual ADR, or any other linked source only when the current task needs it. Do not open them up front or traverse the whole index.
 

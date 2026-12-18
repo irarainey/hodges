@@ -200,7 +200,7 @@ export async function readPullPage(
       };
     },
     signal,
-    compare ? entry("queue-page-v11", page) : undefined,
+    compare ? entry("queue-page-v12", page) : undefined,
   );
   const hasMore = github || gitlab ? more : extra;
   if (onPreview && pageRows.length) {

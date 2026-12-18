@@ -165,6 +165,7 @@ it("opens with file progress, publishes each assessment, then shows the finished
   const writing = await render();
   expect(writing).toContain("writing the final branch overview");
   expect(writing).toContain("Cancel review: whole branch");
+  expect(writing).not.toContain('aria-label="Conversations"');
   pending.resolve({ revision, overview, files: [file] });
   await vi.waitFor(() =>
     expect(branches.review.value?.overview).toEqual(overview),

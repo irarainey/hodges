@@ -35,6 +35,7 @@ const actions = {
   [channels.getBranchHead]: "getBranchHead",
   [channels.getBranchTarget]: "getBranchTarget",
   [channels.getBranchComparison]: "getBranchComparison",
+  [channels.generatePullDraft]: "generatePullDraft",
   [channels.reviewBranch]: "reviewBranch",
   [channels.reviewBranchFile]: "reviewBranchFile",
   [channels.listPullRequests]: "listPullRequests",

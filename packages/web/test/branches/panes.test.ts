@@ -3,9 +3,10 @@ import type {
   BranchReview,
   CachedFileReport,
   FileReport,
+  PullDraft,
 } from "@workspace/core/contracts";
-import { expect, it, vi } from "vitest";
-import { createSSRApp, h, type VNode } from "vue";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { createSSRApp, effectScope, h, ref, type VNode } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { fixtureScores } from "../../../core/test/fixtures/risk-scores";
 import { apiKey } from "../../src/api/injection";
@@ -14,6 +15,7 @@ import BranchDetails from "../../src/branches/BranchDetails.vue";
 import BranchFiles from "../../src/branches/BranchFiles.vue";
 import BranchSection from "../../src/branches/BranchSection.vue";
 import { branchFileReviews } from "../../src/branches/branch-file-list";
+import { useCreatePull } from "../../src/branches/create-pull";
 import { useWorkspaceProfile } from "../../src/preferences/workspace-profile";
 import ChangedFiles from "../../src/review/files/ChangedFiles.vue";
 import { groupChangedFiles } from "../../src/review/files/file-list";
@@ -87,7 +89,7 @@ const comparison: BranchComparison = {
   },
 };
 
-async function open() {
+async function open(initial = comparison) {
   const {
     controller: { branches },
     api,
@@ -98,7 +100,7 @@ async function open() {
   profile.settings.autoSummarise = false;
   profile.settings.selectedBranches = { [repo]: ["topic"] };
   profile.ready = true;
-  vi.spyOn(api, "getBranchComparison").mockResolvedValue(comparison);
+  vi.spyOn(api, "getBranchComparison").mockResolvedValue(initial);
   const comments = vi.spyOn(api, "getInlineComments");
   await branches.open("topic");
   useWorkspace(pinia).diffLayout = "inline";
@@ -114,6 +116,120 @@ async function open() {
     render(h(BranchFiles, { controller: branches, reviews }));
   return { branches, api, comments, reviews, renderFiles, render };
 }
+
+const reviewed = {
+  ...comparison,
+  cached: { files: comparison.cached?.files ?? [], overview: report },
+};
+
+it("waits for a completed overview and hides creation during a re-review", async () => {
+  const { branches, api, reviews, render } = await open();
+  const generate = vi.spyOn(api, "generatePullDraft");
+  const show = (canCreatePull: boolean) =>
+    render(
+      h(BranchDetails, {
+        controller: branches,
+        fileReviews: reviews,
+        narrow: false,
+        chatOpen: false,
+        canCreatePull,
+      }),
+    );
+  expect(await show(true)).not.toContain("Create PR");
+  vi.mocked(api.getBranchComparison).mockResolvedValueOnce(reviewed);
+  await branches.refresh();
+  expect(await show(false)).not.toContain("Create PR");
+  const html = await show(true);
+  expect(html).toContain("Create PR…");
+  expect(html).toMatch(/<button[^>]*data-variant="quiet"[^>]*Generate a title/);
+  expect(html).not.toContain("quick_pull");
+  expect(generate).not.toHaveBeenCalled();
+  const pending = deferred<BranchReview>();
+  vi.spyOn(api, "reviewBranch").mockReturnValueOnce(pending.promise);
+  const running = branches.runReview();
+  const busy = await show(true);
+  expect(busy).not.toContain("Create PR");
+  const cancel = busy.match(
+    /<button[^>]*aria-label="Cancel review: whole branch"[^>]*>/,
+  )?.[0];
+  expect(cancel).toContain('data-variant="quiet"');
+  expect(cancel).not.toMatch(/\sdisabled(?:\s|=|>)/);
+  pending.resolve({
+    revision: comparison.revision,
+    files: [],
+    overview: report,
+  });
+  await running;
+  expect(await show(true)).toContain("Create PR…");
+});
+
+async function createAction() {
+  const { branches, api } = await open(reviewed);
+  const scope = effectScope();
+  onTestFinished(() => scope.stop());
+  const allowed = ref(true);
+  const action = scope.run(() => useCreatePull(branches, () => allowed.value));
+  expect.assert(action);
+  const generate = vi.spyOn(api, "generatePullDraft");
+  return { action, generate, allowed, branches };
+}
+
+it("generates once, shows busy state, then opens the form with a title and bullets on desktop", async () => {
+  const { action, generate } = await createAction();
+  const open = vi.fn();
+  vi.stubGlobal("window", { desktopApi: {}, open });
+  const draft = deferred<PullDraft>();
+  generate.mockReturnValueOnce(draft.promise);
+  const pending = action.create();
+  expect(action.busy.value).toBe(true);
+  await action.create();
+  expect(generate).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  draft.resolve({ title: "Keep A & B", bullets: ["Restore A.", "Save B."] });
+  await pending;
+  expect(open).toHaveBeenCalledWith(
+    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+A+%26+B&body=-+Restore+A.%0A-+Save+B.`,
+    "_blank",
+    "noopener,noreferrer",
+  );
+  expect(action.busy.value).toBe(false);
+});
+
+it("reserves a browser tab during the click and closes it on failure or lost eligibility", async () => {
+  const { action, generate, allowed } = await createAction();
+  const link = { href: "", click: vi.fn() };
+  const tab = {
+    document: { body: {}, createElement: () => link },
+    close: vi.fn(),
+  };
+  const open = vi.fn(() => tab);
+  vi.stubGlobal("window", { open });
+  generate.mockRejectedValueOnce(new Error("private-failure"));
+  await action.create();
+  expect(action.error.value).toContain("Try again");
+  expect(action.busy.value).toBe(false);
+  expect(tab.close).toHaveBeenCalledOnce();
+  const draft = deferred<PullDraft>();
+  generate.mockReturnValueOnce(draft.promise);
+  const pending = action.create();
+  expect(open).toHaveBeenCalledTimes(2);
+  allowed.value = false;
+  expect(generate.mock.lastCall?.[3].aborted).toBe(true);
+  expect(tab.close).toHaveBeenCalledTimes(2);
+  draft.resolve({ title: "Stale title", bullets: ["Stale description."] });
+  await pending;
+  expect(link.click).not.toHaveBeenCalled();
+  allowed.value = true;
+  generate.mockResolvedValueOnce({
+    title: "Keep drafts",
+    bullets: ["Save edits."],
+  });
+  await action.create();
+  expect(link.href).toBe(
+    `${repo}/compare/trunk...topic?quick_pull=1&title=Keep+drafts&body=-+Save+edits.`,
+  );
+  expect(link.click).toHaveBeenCalledOnce();
+});
 
 it("adds collapsed sources to the branch overview while leaving older saved explanations unchanged", async () => {
   const { branches, api, reviews, render } = await open();
@@ -426,7 +542,7 @@ it("keeps each saved branch's counts and review status on its own card without o
   expect(api.getBranchComparison).toHaveBeenCalledTimes(1);
 });
 
-it("offers one dropdown and Add button for unfollowed branches, then returns to the cards", async () => {
+it("requires a dropdown selection before Add, even when the filter exactly matches a branch", async () => {
   const { branches, api, render } = await open();
   const sidebar = () => render(h(BranchSection, { controller: branches }));
   vi.spyOn(api, "listBranches").mockResolvedValue({
@@ -439,12 +555,14 @@ it("offers one dropdown and Add button for unfollowed branches, then returns to 
   const form = (await sidebar()).match(
     /<form\b[^>]*aria-label="Add a branch"[\s\S]*?<\/form>/,
   )?.[0];
-  expect(form).toContain("<select");
-  expect(form).toContain('value="next"');
-  expect(form).not.toContain('value="topic"');
+  expect(form).toContain('role="combobox"');
+  expect(form).toContain('aria-label="Branch to add"');
+  expect(branches.picker.matches.value).toEqual(["next"]);
   expect(form).toContain('type="submit" disabled');
   expect(form).toContain(">Add<");
-  branches.picker.choice.value = "next";
+  branches.picker.search("next");
+  expect(await sidebar()).toContain('type="submit" disabled');
+  branches.picker.choose("next");
   expect(await sidebar()).toContain('type="submit">');
   vi.spyOn(api, "updatePreferences").mockResolvedValue({
     ...useWorkspaceProfile().settings,

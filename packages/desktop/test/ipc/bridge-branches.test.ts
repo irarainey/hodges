@@ -9,6 +9,32 @@ import { bridge, events, mock } from "./bridge-fixture";
 
 const url = "https://gitlab.com/private-owner/private-repo";
 
+it("checks the generated title and bullets and cancels its own IPC request", async () => {
+  const api = new IpcApiClient(bridge);
+  const controller = new AbortController();
+  const revision = "a".repeat(64);
+  const generate = () =>
+    api.generatePullDraft(url, "private-branch", revision, controller.signal);
+  const draft = { title: "Keep drafts", bullets: ["Restore edits."] };
+  mock.invoke
+    .mockResolvedValueOnce({ value: draft })
+    .mockResolvedValueOnce({ value: { ...draft, title: "Bad\ntitle" } })
+    .mockResolvedValueOnce({ value: { ...draft, bullets: [] } })
+    .mockResolvedValueOnce({ value: draft });
+  await expect(generate()).resolves.toEqual(draft);
+  await expect(generate()).rejects.toThrow("Invalid request title");
+  await expect(generate()).rejects.toThrow("description");
+  const pending = generate();
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  const id = mock.invoke.mock.lastCall?.[1].id;
+  expect(mock.invoke).toHaveBeenLastCalledWith(
+    channels.generatePullDraft,
+    expect.objectContaining({ url, branch: "private-branch", revision, id }),
+  );
+  expect(mock.send.mock.calls).toEqual([[channels.cancel, id]]);
+});
+
 it("returns only a validated branch tip from the cancellable display-read channel", async () => {
   const api = new IpcApiClient(bridge);
   const head = "f".repeat(64),

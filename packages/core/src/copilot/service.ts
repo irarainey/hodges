@@ -8,11 +8,7 @@ import type {
   AnalysisEngine,
   PullAssessments,
 } from "../contracts/analysis-engine";
-import {
-  conversationTitleLimit,
-  type ReviewChatInput,
-  type ReviewChatTurn,
-} from "../contracts/chat";
+import type { ReviewChatInput, ReviewChatTurn } from "../contracts/chat";
 import type {
   DescriptionAssessment,
   FileReport,
@@ -26,6 +22,15 @@ import {
 } from "../contracts/review-options";
 import type { ReviewPatch } from "../diff/patch";
 import { type Activity, trackWork } from "../observability/activity-log";
+import {
+  chatPrompt,
+  descriptionPrompt,
+  evidenceMessage,
+  fileSummaryPrompt,
+  overviewGroupPrompt,
+  pullReviewPrompt,
+  rubberduckInstruction,
+} from "../prompts/builder";
 import { copilotModelError } from "../review/models/available";
 import {
   assessmentTimeoutMs,
@@ -49,22 +54,13 @@ import {
 import { chatAnswer } from "./chat-answer";
 import { fileAssessment } from "./file-assessment";
 import {
-  chatPrompt,
-  conversationTitlePrompt,
-  descriptionPrompt,
-  evidenceMessage,
-  fileSummaryPrompt,
-  overviewGroupPrompt,
-  pullReviewPrompt,
-  rubberduckInstruction,
-} from "./prompts";
-import {
   type RuntimeOptions,
   type UseClient,
   withCopilotRuntime,
 } from "./runtime";
 import { type AgentTask, sessionTask } from "./session";
 import { discoverModels, enabledModels, probeConnection } from "./setup";
+import { conversationTitle, pullDraft } from "./title-assessment";
 
 export class CopilotService implements AnalysisEngine {
   private job?:
@@ -251,30 +247,18 @@ export class CopilotService implements AnalysisEngine {
     signal: AbortSignal,
     model?: string,
   ) {
-    return this.assessEvidence(
-      credentials,
-      signal,
-      {
-        ...conversationTitlePrompt,
-        action: "titleConversation",
-        model,
-        maxOutputTokens: 48,
-        evidence: {
-          question: opening.question,
-          answerExcerpt: opening.answer.slice(0, 320),
-        },
-      },
-      (content) => {
-        const title = content.trim();
-        if (
-          !title ||
-          title.length > conversationTitleLimit ||
-          /[\p{Cc}\p{Zl}\p{Zp}]/u.test(title)
-        )
-          throw new Error("The model returned an invalid conversation title.");
-        return title;
-      },
-    );
+    const { task, parse } = conversationTitle(opening);
+    return this.assessEvidence(credentials, signal, { ...task, model }, parse);
+  }
+
+  async draftPull(
+    credentials: Credentials,
+    overview: string,
+    signal: AbortSignal,
+    model?: string,
+  ) {
+    const { task, parse } = pullDraft(overview);
+    return this.assessEvidence(credentials, signal, { ...task, model }, parse);
   }
 
   async combineFileSummaries(

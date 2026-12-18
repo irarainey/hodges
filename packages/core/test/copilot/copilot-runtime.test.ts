@@ -691,6 +691,38 @@ it.each([false, true])(
   },
 );
 
+it("generates a title and bullets from the overview and corrects multiline bullets without logging either", async () => {
+  const sink = vi.fn();
+  const model = new CopilotService({
+    stateDirectory,
+    activity: activityLog("server", sink),
+  });
+  const generate = () =>
+    model.draftPull(
+      credentials,
+      "Keep private-drafts",
+      new AbortController().signal,
+    );
+  const draft = {
+    title: "Restore private-drafts",
+    bullets: ["Keep private-edits."],
+  };
+  send.mockResolvedValueOnce({ data: { content: JSON.stringify(draft) } });
+  await expect(generate()).resolves.toEqual(draft);
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.lastCall?.[1]).toContain("Keep private-drafts");
+  send
+    .mockResolvedValueOnce({
+      data: {
+        content: JSON.stringify({ ...draft, bullets: ["First\nSecond"] }),
+      },
+    })
+    .mockResolvedValueOnce({ data: { content: JSON.stringify(draft) } });
+  await expect(generate()).resolves.toEqual(draft);
+  expect(send.mock.lastCall?.[1]).toContain("title and bullets");
+  expect(JSON.stringify(sink.mock.calls)).not.toMatch(/private-(drafts|edits)/);
+});
+
 it("names an archive from only its opening question and a brief reply excerpt, without logging either", async () => {
   const sink = vi.fn();
   const model = new CopilotService({
@@ -765,7 +797,7 @@ it("keeps follow-ups tool-free and returns only a scope reminder for an unrelate
   );
   expect(answer).not.toContain("Unrelated output");
   const sharedBoundary = readFileSync(
-    new URL("../../src/copilot/prompts/review-boundary.md", import.meta.url),
+    new URL("../../../../prompts/review-boundary.md", import.meta.url),
     "utf8",
   )
     .replaceAll("\r\n", "\n")

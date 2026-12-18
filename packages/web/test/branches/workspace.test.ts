@@ -82,7 +82,7 @@ it("loads every page on open and closes only after an explicit pick is saved", a
   await branches.save("not-listed", "add");
   expect(put).not.toHaveBeenCalled();
   const logs = captureActivity(webActivity);
-  picker.choice.value = topic;
+  picker.choose(topic);
   put.mockRejectedValueOnce(new Error("private-add-failure"));
   await branches.save(picker.choice.value, "add");
   expect(picker.opened.value).toBe(true);
@@ -116,6 +116,34 @@ it("loads every page on open and closes only after an explicit pick is saved", a
     "removeBranch:completed",
   ]);
   expect(JSON.stringify(logs)).not.toMatch(/private|https:|release/);
+});
+
+it("filters loaded branches locally and clears the selection when typing again", async () => {
+  const {
+    controller: { branches },
+    api,
+  } = launch();
+  const list = vi.spyOn(api, "listBranches").mockResolvedValue({
+    defaultBranch: "main",
+    branches: ["main", topic, "fix/Topic-42", "release"],
+    more: false,
+  });
+  const { picker } = branches;
+  await picker.open();
+  picker.search("OPiC");
+  expect(picker.matches.value).toEqual(["fix/Topic-42", topic]);
+  picker.choose("release");
+  expect(picker.choice.value).toBe("");
+  picker.choose("fix/Topic-42");
+  expect(picker.choice.value).toBe("fix/Topic-42");
+  picker.search("not-listed");
+  expect(picker.matches.value).toEqual([]);
+  expect(picker.choice.value).toBe("");
+  picker.choose("not-listed");
+  expect(picker.choice.value).toBe("");
+  picker.search("");
+  expect(picker.matches.value).toEqual(["fix/Topic-42", topic, "release"]);
+  expect(list).toHaveBeenCalledOnce();
 });
 
 it.each([

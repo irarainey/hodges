@@ -2,12 +2,75 @@ import { expect, it } from "vitest";
 import {
   azureFileSelectionUrl,
   commitUrl,
+  createPullUrl,
   isRepositoryPageUrl,
   parsePullRequestUrl,
   preparePullDiffLink,
   pullRequestUrl,
   sourceLineUrl,
 } from "../../src/repository/index";
+
+it.each([
+  [
+    "https://github.com/example/repo",
+    "compare/release%2F1...fix%2Fa%23b?quick_pull=1&title=Keep+A+%26+B",
+    "body",
+  ],
+  [
+    "https://gitlab.com/example/team/repo",
+    "-/merge_requests/new?merge_request%5Bsource_branch%5D=fix%2Fa%23b&merge_request%5Btarget_branch%5D=release%2F1&merge_request%5Btitle%5D=Keep+A+%26+B",
+    "merge_request[description]",
+  ],
+  [
+    "https://dev.azure.com/example/project/_git/repo",
+    "pullrequestcreate?sourceRef=fix%2Fa%23b&targetRef=release%2F1&title=Keep+A+%26+B",
+    "description",
+  ],
+])("opens only the canonical new request form on %s", (repo, path, field) => {
+  const url = createPullUrl(repo, "fix/a#b", "release/1", "Keep A & B");
+  expect.assert(url);
+  expect(url).toBe(`${repo}/${path}`);
+  expect(isRepositoryPageUrl(new URL(url).href)).toBe(true);
+  const draft = createPullUrl(repo, "fix/a#b", "release/1", "Keep A & B", [
+    "Recover A & B.",
+    "Keep 100% of edits.",
+  ]);
+  expect.assert(draft);
+  const form = new URL(draft);
+  expect(form.searchParams.get(field)).toBe(
+    "- Recover A & B.\n- Keep 100% of edits.",
+  );
+  expect(isRepositoryPageUrl(form.href)).toBe(true);
+  for (const invalid of [
+    "plain prose",
+    "- First\n/close",
+    "- A\n- B\n- C\n- D",
+    `- ${"a".repeat(121)}`,
+  ]) {
+    form.searchParams.set(field, invalid);
+    expect(isRepositoryPageUrl(form.href)).toBe(false);
+  }
+  expect(isRepositoryPageUrl(`${url}&body=private`)).toBe(false);
+  expect(isRepositoryPageUrl(`${url}#private`)).toBe(false);
+  expect(isRepositoryPageUrl(url.replace(".com/", ".com.invalid/"))).toBe(
+    false,
+  );
+  const plain = createPullUrl(repo, "topic", "main");
+  expect.assert(plain);
+  expect(isRepositoryPageUrl(plain)).toBe(true);
+  expect(createPullUrl(repo, "topic", "main", "Bad\nline")).toBe(plain);
+  expect(createPullUrl(repo, "../topic", "main")).toBeUndefined();
+});
+
+it("requires one GitHub comparison separator and preserves dots in branch names", () => {
+  const compare = "https://github.com/example/repo/compare/";
+  expect(isRepositoryPageUrl(`${compare}release.1...fix.2?quick_pull=1`)).toBe(
+    true,
+  );
+  for (const refs of ["main", "...topic", "main...", "main...a...b"])
+    expect(isRepositoryPageUrl(`${compare}${refs}?quick_pull=1`)).toBe(false);
+  expect(isRepositoryPageUrl(`${compare}${"a...".repeat(10000)}b`)).toBe(false);
+});
 
 it.each([
   "https://github.com/example/repo",

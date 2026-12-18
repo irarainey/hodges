@@ -13,6 +13,11 @@ import {
   modelUsageRecorder,
   recordReviewMetric,
 } from "../observability/review-metrics";
+import {
+  type evidenceMessage,
+  reviewCorrection,
+  withUserGuidance,
+} from "../prompts/builder";
 import { modelFailureStatus } from "../review/models/retries";
 import { ReviewFormatError } from "../review/reports/parse";
 import {
@@ -21,11 +26,6 @@ import {
   rememberTextOnly,
   unsupportedOverviewSchema,
 } from "./overview-format";
-import {
-  type evidenceMessage,
-  reviewCorrection,
-  withUserGuidance,
-} from "./prompts";
 import type { ClientTask } from "./runtime";
 
 export const mockDiff = defineTool("get_pr_diff", {

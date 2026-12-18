@@ -1,6 +1,7 @@
 import type { CopilotClient } from "@microsoft/copilot-sdk";
 import type { Credentials } from "../contracts/account";
 import { recordHandledException } from "../observability/host-diagnostics";
+import { connectionPrompt } from "../prompts/builder";
 import {
   connectionAttemptTimeoutMs,
   modelListAttemptTimeoutMs,
@@ -11,7 +12,6 @@ import {
   reviewFailureKind,
   waitForModelRetry,
 } from "../review/models/retries";
-import { connectionPrompt } from "./prompts";
 import {
   type ClientTask,
   type RuntimeOptions,

@@ -58,6 +58,7 @@ export interface PullSummary extends PullFeedback, PullVersions, PullTabBadges {
   headCommittedAt?: number;
   author: string;
   source: string;
+  fromFork?: true;
   target: string;
   draft?: true;
   hasConflicts?: boolean;
@@ -92,6 +93,21 @@ export function validatePage(input: unknown) {
 
 function field(obj: unknown, key: string): unknown {
   return obj && typeof obj === "object" ? Reflect.get(obj, key) : undefined;
+}
+
+function fromFork(row: object, github: boolean, gitlab: boolean) {
+  if (!github && !gitlab) return !!field(row, "forkSource");
+  const source = github
+    ? field(field(field(row, "head"), "repo"), "id")
+    : field(row, "source_project_id");
+  const target = github
+    ? field(field(field(row, "base"), "repo"), "id")
+    : field(row, "target_project_id");
+  return (
+    typeof source === "number" &&
+    typeof target === "number" &&
+    source !== target
+  );
 }
 
 const azureListDescriptionLimit = 400;
@@ -301,7 +317,8 @@ export async function queueItem(
     ...(openedAt !== undefined && { openedAt }),
     ...(updatedAt !== undefined && { updatedAt }),
     author: typeof author === "string" ? author : "Unknown author",
-    source: gitlab ? source : source.replace(/^refs\/heads\//, ""),
+    ...(fromFork(row, github, gitlab) && { fromFork: true }),
+    source: github || gitlab ? source : source.replace(/^refs\/heads\//, ""),
     target: gitlab ? target : target.replace(/^refs\/heads\//, ""),
     ...(field(row, github || gitlab ? "draft" : "isDraft") === true && {
       draft: true,

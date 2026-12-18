@@ -9,8 +9,15 @@ import { findingKindLabels } from "../review/reports/file-findings";
 import { overviewBodyWords } from "../review/reports/overview-opening";
 import { type ReviewProfile, scorecards } from "../review/reports/risk";
 
+// Source hosts run TypeScript from the checkout. Desktop stages the same
+// templates beside its bundled JavaScript entry point.
+const templates = new URL(
+  import.meta.url.endsWith(".ts") ? "../../../../prompts/" : "./prompts/",
+  import.meta.url,
+);
+
 function readPrompt(name: string) {
-  return readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), "utf8")
+  return readFileSync(new URL(`${name}.md`, templates), "utf8")
     .replaceAll("\r\n", "\n")
     .trimEnd();
 }
@@ -32,6 +39,14 @@ const scopes = {
   "whole PR": readPrompt("pull-request"),
   commit: readPrompt("commit-review"),
   file: readPrompt("file-review"),
+};
+
+export const pullDraftPrompt = {
+  instruction: `${assessmentBoundary}\n\n${readPrompt("pull-draft")}`,
+  prompt:
+    "Write a pull request title and description from this branch overview:",
+  correctionPrompt:
+    "Use the original overview. Return only the corrected JSON object with title and bullets.",
 };
 
 export function reviewCorrection(problem: string) {

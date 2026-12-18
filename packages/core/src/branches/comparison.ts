@@ -3,7 +3,7 @@ import type { Credentials } from "../contracts/account";
 import type { BranchComparison } from "../contracts/branches";
 import { hasDuplicatePaths } from "../pulls/github-files";
 import type { RepositoryGrant } from "../repository/address";
-import { StaleFileDiffError } from "../repository/errors";
+import { RepositoryError, StaleFileDiffError } from "../repository/errors";
 import { azureBranchComparison, verifyAzureDeferred } from "./azure";
 import { branchErrors, invalid } from "./errors";
 import { githubComparison } from "./github";
@@ -18,6 +18,12 @@ import {
 } from "./refs";
 
 export { listBranches } from "./refs";
+
+export function validateBranchRevision(revision: unknown) {
+  if (typeof revision !== "string" || !/^[0-9a-f]{64}$/u.test(revision))
+    throw new RepositoryError("Invalid branch comparison revision.");
+  return revision;
+}
 
 export async function branchTips(
   grant: RepositoryGrant,

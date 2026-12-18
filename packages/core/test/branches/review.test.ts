@@ -12,6 +12,7 @@ import {
   type ReviewProgress,
   reviewBudget,
 } from "../../src/contracts/review-options";
+import { pullReviewPrompt } from "../../src/prompts/builder";
 import { StaleFileDiffError } from "../../src/repository/errors";
 import { reviewRequestTimeout } from "../../src/review/models/policy";
 import { ReviewError } from "../../src/review/reports/errors";
@@ -125,6 +126,13 @@ it("reviews only complete eligible diffs and synthesises their evidence without 
     },
   });
   expect(model.checkDescription).not.toHaveBeenCalled();
+  expect(model.summarisePull).toHaveBeenCalledOnce();
+  expect(
+    pullReviewPrompt(
+      model.summarisePull.mock.calls[0][1],
+      reviewBudget("whole PR"),
+    ).instruction,
+  ).not.toContain("suggestedTitle");
   expect(model.summariseFile).toHaveBeenCalledTimes(1);
   expect(model.summarisePull.mock.calls[0][1]).toMatchObject({
     branchComparison: true,

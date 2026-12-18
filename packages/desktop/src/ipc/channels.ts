@@ -13,6 +13,7 @@ export const channels = {
   getBranchHead: "desktop:get-branch-head",
   getBranchTarget: "desktop:get-branch-target",
   getBranchComparison: "desktop:get-branch-comparison",
+  generatePullDraft: "desktop:generate-pull-draft",
   reviewBranch: "desktop:review-branch",
   reviewBranchFile: "desktop:review-branch-file",
   listPullRequests: "desktop:list-pull-requests",

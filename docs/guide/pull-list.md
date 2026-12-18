@@ -11,7 +11,7 @@ One visible list fills the space below the repository selector. When both are vi
 ## Understand a branch before opening a PR or MR
 
 1. Push your branch to the connected repository. Hodges reads what is on GitHub.com, GitLab.com or Azure DevOps Services; it can't read your working tree or commits you haven't pushed.
-2. Select **+** beside **Branches**, choose the pushed branch, then select **Add**. Adding the card starts tracking the branch; it doesn't call a model. If you only want to browse diffs, turn off [automatic reviews](preferences.md#review-runs) before opening the card.
+2. Select **+** beside **Branches**. Type any part of the branch name to filter the list, choose a branch from the results, then select **Add**. Adding the card starts tracking the branch; it doesn't call a model. If you only want to browse diffs, turn off [automatic reviews](preferences.md#review-runs) before opening the card.
 3. Open the card. **Files** shows what your branch changed since it last shared a commit with the target branch. Changes made only on the target aren't shown as deletions. The target starts as the repository's default; choose a different one in [Preferences → Repos](preferences.md#repos).
 4. Read the **Overview** or choose **Review all files** if you're reviewing manually. Expand a heading marked [**Sources**](review-order.md#trace-a-change-to-its-files) or go straight to **Files** to inspect a diff. Use **Ask Hodges** on the overview or a reviewed file, or **Explain these lines** on a selection.
 
@@ -19,9 +19,19 @@ Choose **Review** or **Review again** from a card's **…** menu to run a review
 
 **Commits** lists up to 100 commits and **Files** lists up to 300 files. Hodges flags incomplete lists. If either branch moves during review, refresh the comparison. A branch has no request description, posted comments or approvals. [Individual commit reviews](updates.md#inspect-a-commit) are available on PRs and MRs, not standalone branches.
 
-If a large branch leaves no room for a file's preview, choose **Review** on that file. Hodges reads its diff separately. A [verified rename](review-order.md#1-files-what-changed-here) can be reviewed even without changed lines. [**Rewrite overview**](updates.md#ask-for-a-fresh-explanation) can use the individual review even when the preview didn't fit.
+If a large branch leaves no room for a file's preview, choose **Review** on that file. Hodges reads its diff separately. Once the other eligible files with complete diffs have reviews, choose [**Write overview**](updates.md#ask-for-a-fresh-explanation) to include the result. A [verified rename](review-order.md#1-files-what-changed-here) can be reviewed even without changed lines.
 
 GitLab sends branch comparisons in a single response. If it exceeds 8 MiB, Hodges stops without assigning a rating. Choose a closer target in **Preferences → Repos** if that matches what you want to review, or review the MR instead.
+
+### Open a pull or merge request
+
+Choose **Create PR…** (**Create MR…** on GitLab) in the branch toolbar. The button appears when the branch has changes, the overview is current, no review is running and the full list of open requests shows none from this branch in this repository. Filters don't affect the check.
+
+If someone has opened or closed a request, choose **Refresh all pull requests and selected branches** (**Refresh all merge requests and selected branches** on GitLab) beside the repository picker. **Refresh branch** doesn't update the request list.
+
+When you choose **Create PR…** or **Create MR…**, a spinner appears while your primary model turns the overview into a title and one to three short bullet points. Hodges opens the provider's form with the source and target branches selected. GitHub and GitLab prefill the title and description. Hodges passes both to Azure DevOps too, but its form may ignore the description.
+
+The link includes the generated text, not the full overview, and may remain in browser history. Check the branches, title and description, then edit and submit the request on the provider's website under your own sign-in. Hodges stays read-only.
 
 ## Find a pull request
 

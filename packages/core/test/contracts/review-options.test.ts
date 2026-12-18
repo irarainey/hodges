@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { reviewBudget } from "../../src/contracts/api";
-import { reviewPrompt } from "../../src/copilot/prompts";
+import { reviewPrompt } from "../../src/prompts/builder";
 import {
   parseFileReport,
   parsePullReport,

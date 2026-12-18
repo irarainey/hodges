@@ -382,6 +382,15 @@ export function useBranchWorkspace(
     },
     refreshHeads: updates.refresh,
     cooldown,
+    generatePullDraft: (data: BranchComparison, signal: AbortSignal) =>
+      api.generatePullDraft(
+        repository,
+        data.branch,
+        data.revision,
+        signal,
+        preferences.reviewModel,
+        preferences.reviewLength,
+      ),
     runReview: () => startReview(),
     writeOverview: () => startReview(true),
     cancel,
