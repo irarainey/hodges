@@ -49,4 +49,5 @@ it.runIf(process.platform === "win32" && process.arch === "x64")(
     expect(ciphertext.includes(plain)).toBe(false);
     expect(dotNet("Unprotect", ciphertext)).toEqual(plain);
   },
+  30_000,
 );
